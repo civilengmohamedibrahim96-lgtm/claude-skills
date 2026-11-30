@@ -232,3 +232,19 @@ test('errors are plain Error messages', async () => {
   await assert.rejects(() => dl.addLink('p1', { url: 'https://tenders.example/electrical-admin' }), /already on this project/);
   await assert.rejects(() => dl.updateProject('nope', { status: 'x' }), /Project not found/);
 });
+
+test('assets: add, rename, relink, remove', async () => {
+  const layer = createMockDataLayer({ timers: false });
+  const b0 = await layer.loadBoard();
+  assert.ok(b0.assets.length >= 1);
+  const id = await layer.addAsset({ name: 'Forms', url: 'https://drive.google.com/drive/folders/abc' });
+  let a = (await layer.loadBoard()).assets.find((x) => x.id === id);
+  assert.equal(a.kind, 'auto');
+  assert.equal(a.updatedBy, 'Mohamed Ibrahim');
+  await layer.updateAsset(id, { name: 'Forms 2026', url: 'https://drive.google.com/drive/folders/xyz', kind: 'folder' });
+  a = (await layer.loadBoard()).assets.find((x) => x.id === id);
+  assert.deepEqual([a.name, a.url, a.kind], ['Forms 2026', 'https://drive.google.com/drive/folders/xyz', 'folder']);
+  await assert.rejects(layer.addAsset({ name: 'x', url: 'http://insecure' }), /full link/);
+  await layer.deleteAsset(id);
+  assert.equal((await layer.loadBoard()).assets.some((x) => x.id === id), false);
+});

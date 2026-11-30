@@ -13,6 +13,16 @@ const fmtDay = (iso) => {
   const [y, m, d] = iso.split('-').map(Number);
   return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
 };
+const ASSET_KIND_KEYS = ['auto', 'folder', 'excel', 'word', 'ppt', 'pdf', 'cad', 'image', 'video', 'zip', 'file'];
+/** Validates asset fields; `all` = every field is required (add). */
+function assetFields(patch, all) {
+  const out = {};
+  if (all || 'name' in patch) { const n = String(patch.name || '').trim(); if (!n) throw new Error('Write a name'); out.name = n; }
+  if (all || 'url' in patch) { const u = String(patch.url || '').trim(); if (!/^https:\/\/\S+$/.test(u)) throw new Error('Paste the full link (https://…)'); out.url = u; }
+  if (all || 'kind' in patch) out.kind = ASSET_KIND_KEYS.includes(patch.kind) ? patch.kind : 'auto';
+  if (all || 'note' in patch) out.note = String(patch.note || '').trim();
+  return out;
+}
 const deriveName = (email) => email.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 export function createMockDataLayer({ storage = null, now = () => Date.now(), timers = true } = {}) {
@@ -102,6 +112,8 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
         reviews: st.mail.reviews.slice().sort((a, b) => b.at - a.at).map((r) => ({ ...r, candidates: r.candidates.map((c) => ({ ...c })), reasons: [...r.reasons] })),
       },
       folders: { root: st.folders.root || '' },
+      assets: (st.assets || []).map((a) => ({ id: a.id, name: a.name, url: a.url, kind: a.kind || 'auto', note: a.note || '', updatedAt: a.updatedAt || 0, updatedBy: a.updatedBy || '' }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
       accessRequests: m && m.role === 'admin' ? (st.accessRequests || []).slice().sort((a, b) => b.at - a.at).map((r) => ({ ...r })) : [],
     };
   }
@@ -450,6 +462,27 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
           st.folders.root = r;
         }
       });
+    },
+
+    // ---- assets ----
+    async addAsset({ name, url, kind = 'auto', note = '' } = {}) {
+      return mutate((st) => {
+        const m = needMe(st);
+        const a = { id: newId(), ...assetFields({ name, url, kind, note }, true), updatedAt: now(), updatedBy: m.name };
+        (st.assets = st.assets || []).push(a);
+        return a.id;
+      });
+    },
+    async updateAsset(id, patch = {}) {
+      mutate((st) => {
+        const m = needMe(st);
+        const a = (st.assets || []).find((x) => x.id === id);
+        if (!a) throw new Error('Asset not found');
+        Object.assign(a, assetFields(patch, false), { updatedAt: now(), updatedBy: m.name });
+      });
+    },
+    async deleteAsset(id) {
+      mutate((st) => { needMe(st); st.assets = (st.assets || []).filter((x) => x.id !== id); });
     },
 
     // ---- email ----

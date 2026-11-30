@@ -20,7 +20,7 @@ const TABLES = [
   'mail_events', 'links', 'comments', 'date_changes', 'project_seen',
   'review_queue', 'processed_messages', 'match_examples', 'mail_runs',
   'reminders', 'reminder_deliveries', 'push_subscriptions', 'settings',
-  'access_requests',
+  'access_requests', 'assets',
 ];
 
 // Shared-database state built in before(); tests run in declaration order.
@@ -78,7 +78,7 @@ after(async () => {
   await db?.close();
 });
 
-test('1. all 20 tables exist in public', async () => {
+test('1. all 21 tables exist in public', async () => {
   const r = await db.query<{ tablename: string }>(
     "select tablename from pg_tables where schemaname = 'public' order by tablename",
   );
@@ -324,4 +324,24 @@ test('14. colours are 6-digit hex: an injected colour is refused, a valid one is
   assert.equal(ok.affectedRows, 1);
   const color = await one<{ color: string }>('select color from public.people where id = $1', [engineerId]);
   assert.equal(color.color, '#123ABC');
+});
+
+test('15. assets: any member adds, renames and removes; outsiders and bad links are refused', async () => {
+  const r = await as(ENGINEER, 'authenticated', () =>
+    db.query<{ id: string }>(`insert into public.assets (name, url) values ('Templates', 'https://drive.google.com/drive/folders/1x') returning id`));
+  const id = r.rows[0].id;
+  const upd = await as(ENGINEER, 'authenticated', () =>
+    db.query(`update public.assets set name = 'Tender templates', kind = 'folder' where id = $1`, [id]));
+  assert.equal(upd.affectedRows, 1);
+  const outSees = await as(OUTSIDER, 'authenticated', () => one<{ n: number }>('select count(*)::int as n from public.assets'));
+  assert.equal(outSees.n, 0);
+  await assert.rejects(as(OUTSIDER, 'authenticated', () =>
+    db.query(`insert into public.assets (name, url) values ('x', 'https://drive.google.com/x')`)));
+  await assert.rejects(as(ENGINEER, 'authenticated', () =>
+    db.query(`insert into public.assets (name, url) values ('x', 'javascript:alert(1)')`)));
+  await assert.rejects(as(ENGINEER, 'authenticated', () =>
+    db.query(`update public.assets set kind = 'exe' where id = $1`, [id])));
+  await assert.rejects(as(null, 'anon', () => db.query('select * from public.assets')), /permission denied/);
+  const del = await as(ENGINEER, 'authenticated', () => db.query('delete from public.assets where id = $1', [id]));
+  assert.equal(del.affectedRows, 1);
 });

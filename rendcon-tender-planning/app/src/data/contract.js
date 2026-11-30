@@ -30,10 +30,12 @@
  * @typedef {{id:string, subject:string, from:string, at:number, excerpt:string, summary:string, kind:string, title:string, reasons:string[], candidates:ReviewCandidate[], webLink:string}} ReviewItem
  * @typedef {{at:number, trigger:'cron'|'manual', fetched:number, created:number, updated:number, review:number, prefiltered:number, ignored:number, errors:number}} MailRun
  * @typedef {{address:string, subject:string, hourly:boolean, lastSync:number|null, runs:MailRun[], log:MailLogRow[], reviews:ReviewItem[]}} MailState
+ * @typedef {'auto'|'folder'|'excel'|'word'|'ppt'|'pdf'|'cad'|'image'|'video'|'zip'|'file'} AssetKind   // 'auto' = guess from the link / name
+ * @typedef {{id:string, name:string, url:string, kind:AssetKind, note:string, updatedAt:number, updatedBy:string}} Asset   // a Google Drive link (template folder or file)
  * @typedef {{
  *   mode:'mock'|'supabase', me:User|null, users:User[], tenderTeam:TenderMember[], tags:Tag[],
- *   projects:Project[], reminders:Reminder[], sentLog:SentLogItem[], mail:MailState, folders:{root:string}
- * }} BoardState  // accessRequests: [{id, email, at}] people who signed up and wait for an admin (admins only, newest first); users: active team ordered by `order`; reminders: general ones only (projectId null); sentLog: newest 10; mail.log: newest 30; mail.runs: newest 5; mail.reviews: open only, newest first
+ *   projects:Project[], reminders:Reminder[], sentLog:SentLogItem[], mail:MailState, folders:{root:string}, assets:Asset[]
+ * }} BoardState  // assets: by name; accessRequests: [{id, email, at}] people who signed up and wait for an admin (admins only, newest first); users: active team ordered by `order`; reminders: general ones only (projectId null); sentLog: newest 10; mail.log: newest 30; mail.runs: newest 5; mail.reviews: open only, newest first
  * @typedef {{table:string, type:'INSERT'|'UPDATE'|'DELETE'|'FIRED', record?:object}} ChangeEvent
  *   // 'FIRED' (mock only): a reminder fired in this browser; record = {title, body, projectId}
  */
@@ -84,6 +86,10 @@ export const DATA_LAYER_METHODS = [
   'updateTenderMember',    // (id, patch: subset of {name, ar, type}) → void
   'removeTenderMember',    // (id) → void
   'updateSettings',        // (patch: subset of {address, subject, hourly, folderRoot}) → void   (admin)
+  // assets (Google Drive links; any team member)
+  'addAsset',              // ({name, url, kind:AssetKind, note}) → id        url must start with https://
+  'updateAsset',           // (id, patch: subset of {name, url, kind, note}) → void
+  'deleteAsset',           // (id) → void
   // email
   'syncMailNow',           // () → {read:number, created:number, updated:number, review:number}
   'resolveReview',         // (reviewId, {action:'assign', projectId}|{action:'new'}|{action:'dismiss'}) → {projectId:string|null}
