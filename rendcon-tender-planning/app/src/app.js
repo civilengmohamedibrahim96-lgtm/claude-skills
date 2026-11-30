@@ -3,6 +3,7 @@
 import {
   $, $$, esc, icon, HOUR, fmtDate, fmtShort, fmtDT, ago, dueInfo, workload, firstName, typeBadge, avatar,
   norm, SORTS, sortItems, COLORS, safeColor, folderKind, folderLabel, localDT, isoIn, toDate, daysUntil, initials,
+  ASSET_KINDS, assetKind, assetType, assetKindLabel,
 } from './lib/util.js';
 import { KIND_LABELS, REVIEW_REASON_LABELS, OUTCOME_LABELS } from './data/contract.js';
 import { enablePush, pushSupported } from './push.js';
@@ -21,6 +22,12 @@ let openSubs = new Set();
 let syncing = false;
 let pendingRepaint = false;
 let refreshTimer = null;
+let assetsOpen = false;
+let asQuery = '';
+let asKind = '';
+const VIEW_KEY = 'rendcon-assets-view-v1';
+let asView = 'grid';
+try { asView = localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'; } catch (_) { asView = 'grid'; }
 const SORT_KEY = 'rendcon-sort-v1';
 const FOLD_KEY = 'rendcon-subfold-v1';
 let openFolds = new Set();
@@ -93,6 +100,7 @@ const openSheetEl = () => document.querySelector('.sheet.show');
 function repaintOverlays() {
   if (cur && !proj(cur)) { closePage(); return; }
   if (cur) renderPage();
+  if (assetsOpen) renderAssets();
   if ($('#mailSheet').classList.contains('show')) renderMailSheet();
   if ($('#remSheet').classList.contains('show')) renderRemSheet();
   if ($('#teamSheet').classList.contains('show')) renderTeamSheet();
@@ -103,7 +111,7 @@ async function refresh(force = false) {
   S = await dl.loadBoard();
   derive();
   renderBoard();
-  if (!force && (isEditing($('#page')) || isEditing(openSheetEl()))) { pendingRepaint = true; return; }
+  if (!force && (isEditing($('#page')) || isEditing($('#assetsPage')) || isEditing(openSheetEl()))) { pendingRepaint = true; return; }
   pendingRepaint = false;
   repaintOverlays();
 }
@@ -585,7 +593,7 @@ function modal(html, after) {
 }
 function closeModal() {
   $('#modal').classList.remove('show');
-  if (!$('#page').classList.contains('show') && !$('.sheet.show')) $('#scrim').classList.remove('show');
+  if (!$('#page').classList.contains('show') && !assetsOpen && !$('.sheet.show')) $('#scrim').classList.remove('show');
 }
 
 function tenderOptions(sel) {
@@ -624,6 +632,9 @@ function flash(id) {
 function openProject(id) { location.hash = '#p/' + id; }
 function route() {
   const m = location.hash.match(/^#p\/([\w-]+)/);
+  assetsOpen = location.hash === '#assets';
+  $('#assetsPage').classList.toggle('show', assetsOpen);
+  if (assetsOpen) renderAssets();
   if (m && proj(m[1])) {
     cur = m[1];
     renderPage();
@@ -632,7 +643,8 @@ function route() {
   } else {
     cur = null;
     $('#page').classList.remove('show');
-    if (!$('.sheet.show')) $('#scrim').classList.remove('show');
+    if (assetsOpen) $('#scrim').classList.add('show');
+    else if (!$('.sheet.show')) $('#scrim').classList.remove('show');
   }
 }
 function closePage() {
@@ -999,13 +1011,142 @@ function remRow(n, p, del, inProject = false) {
     <button class="btn ghost icon sm" ${del} aria-label="Delete reminder">${icon('x')}</button></div>`;
 }
 
+
+/* ---------------- assets page (Google Drive links) ---------------- */
+const ASSET_STYLE = {
+  folder: ['#F2B33D', ''], excel: ['#1D6F42', 'X'], word: ['#2B579A', 'W'], ppt: ['#C43E1C', 'P'], pdf: ['#D93025', 'PDF'],
+  cad: ['#9C4A12', 'DWG'], image: ['#2F7D7A', 'IMG'], video: ['#6B4FBB', 'VID'], zip: ['#5B5B57', 'ZIP'], file: ['#74746F', ''],
+};
+/** A coloured icon for an asset type: a folder, or a page with a badge (X for Excel, W for Word…). */
+function assetIcon(kind, cls = '') {
+  const [c, t] = ASSET_STYLE[kind] || ASSET_STYLE.file;
+  if (kind === 'folder') {
+    return `<svg class="as-ico ${cls}" viewBox="0 0 48 48" aria-hidden="true"><path d="M3 12a3 3 0 0 1 3-3h12.5l4 4H42a3 3 0 0 1 3 3v3H3z" fill="#D9962A"/><path d="M3 17h42v20a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z" fill="${c}"/><path d="M3 17h42v2H3z" fill="#fff" opacity=".25"/></svg>`;
+  }
+  const badge = t ? `<rect x="3" y="25" width="${t.length > 1 ? 30 : 20}" height="14" rx="3" fill="${c}"/><text x="${t.length > 1 ? 18 : 13}" y="35.4" text-anchor="middle" font-family="IBM Plex Sans,system-ui,sans-serif" font-size="${t.length > 1 ? 8.5 : 10}" font-weight="700" fill="#fff">${t}</text>`
+    : `<path d="M15 24h18M15 29h18M15 34h12" stroke="${c}" stroke-width="2" stroke-linecap="round"/>`;
+  return `<svg class="as-ico ${cls}" viewBox="0 0 48 48" aria-hidden="true"><path d="M11 4h18l10 10v28a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="#fff" stroke="${t ? c : '#C7C7C1'}" stroke-opacity="${t ? '.55' : '1'}" stroke-width="1.5"/><path d="M29 4v8a2 2 0 0 0 2 2h8" fill="none" stroke="${t ? c : '#C7C7C1'}" stroke-opacity="${t ? '.55' : '1'}" stroke-width="1.5"/>${badge}</svg>`;
+}
+const assetHost = (url) => {
+  if (/drive\.google\.com|docs\.google\.com/i.test(url)) return 'Google Drive';
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return url; }
+};
+const assetById = (id) => (S.assets || []).find((a) => a.id === id);
+function openAssets() { if (location.hash !== '#assets') location.hash = '#assets'; else route(); }
+
+function assetList() {
+  const q = norm(asQuery.trim());
+  return (S.assets || []).filter((a) => (!asKind || assetType(a) === asKind) && (!q || norm(a.name + ' ' + a.note).includes(q)))
+    .sort((a, b) => (assetType(a) === 'folder' ? 0 : 1) - (assetType(b) === 'folder' ? 0 : 1) || a.name.localeCompare(b.name));
+}
+function assetActions(a) {
+  return `<button class="btn ghost icon sm" data-acopy="${esc(a.id)}" aria-label="Copy link of ${esc(a.name)}" title="Copy link">${icon('copy')}</button>
+    <button class="btn ghost icon sm" data-aedit="${esc(a.id)}" aria-label="Edit ${esc(a.name)}" title="Edit name or link">${icon('edit')}</button>
+    <button class="btn ghost icon sm" data-adel="${esc(a.id)}" aria-label="Remove ${esc(a.name)}" title="Remove">${icon('trash')}</button>`;
+}
+function renderAssets() {
+  const pg = $('#assetsPage');
+  if (!assetsOpen || !S) return;
+  const all = S.assets || [];
+  const counts = {};
+  all.forEach((a) => { const k = assetType(a); counts[k] = (counts[k] || 0) + 1; });
+  if (asKind && !counts[asKind]) asKind = '';
+  const items = assetList();
+  const chips = [['', 'All', all.length], ...ASSET_KINDS.filter(([k]) => counts[k]).map(([k, l]) => [k, k === 'folder' ? 'Folders' : l, counts[k]])];
+  const body = !all.length
+    ? `<div class="as-empty">${assetIcon('folder', 'xl')}<h3>No assets yet</h3><p>Add the Google Drive folders and files the team uses – templates, forms, company documents. Paste the share link and give it a name.</p><button class="btn primary" data-aadd>${icon('plus')}Add asset</button></div>`
+    : !items.length ? `<div class="as-empty"><p>Nothing matches${asQuery ? ` “${esc(asQuery)}”` : ''}.</p></div>`
+      : asView === 'grid'
+        ? `<div class="as-grid">${items.map((a) => { const k = assetType(a); return `<div class="as-tile" data-aid="${esc(a.id)}">
+            <a class="as-open" href="${esc(a.url)}" target="_blank" rel="noopener" title="Open ${esc(a.name)} in a new tab">${assetIcon(k)}<b dir="auto">${esc(a.name)}</b></a>
+            <small>${esc(assetKindLabel(k))} · ${esc(assetHost(a.url))}</small>
+            ${a.note ? `<p dir="auto">${esc(a.note)}</p>` : ''}
+            <div class="as-acts">${assetActions(a)}</div></div>`; }).join('')}</div>`
+        : `<div class="as-list" role="table" aria-label="Assets">
+            <div class="as-row as-hd" role="row"><span role="columnheader">Name</span><span role="columnheader">Type</span><span role="columnheader">Updated</span><span></span></div>
+            ${items.map((a) => { const k = assetType(a); return `<div class="as-row" role="row" data-aid="${esc(a.id)}">
+              <a class="as-open" role="cell" href="${esc(a.url)}" target="_blank" rel="noopener">${assetIcon(k, 'sm')}<span><b dir="auto">${esc(a.name)}</b>${a.note ? `<small dir="auto">${esc(a.note)}</small>` : `<small>${esc(assetHost(a.url))}</small>`}</span></a>
+              <span role="cell" class="as-type">${esc(assetKindLabel(k))}</span>
+              <span role="cell" class="as-upd">${a.updatedAt ? esc(ago(a.updatedAt)) : ''}${a.updatedBy ? `<small>${esc(firstName(a.updatedBy))}</small>` : ''}</span>
+              <span role="cell" class="as-acts">${assetActions(a)}</span></div>`; }).join('')}</div>`;
+  const hadFocus = document.activeElement && document.activeElement.id === 'asQ';
+  pg.innerHTML = `<div class="page-head">
+      <button class="btn icon" data-aclose aria-label="Back to the board" title="Back to the board">${icon('left')}</button>
+      <div class="t"><div class="crumb">${icon('folder')}Google Drive</div><h2 class="as-title">Assets</h2></div>
+      <button class="btn primary" data-aadd>${icon('plus')}<span class="lbl">Add asset</span></button>
+    </div>
+    <div class="as-bar">
+      <div class="search as-search"><svg class="i"><use href="#i-search"/></svg><label class="sr" for="asQ">Search assets</label><input id="asQ" placeholder="Search assets…" dir="auto" autocomplete="off" value="${esc(asQuery)}"></div>
+      <div class="as-chips" role="group" aria-label="Filter by type">${chips.map(([k, l, n]) => `<button class="fchip ${asKind === k ? 'on' : ''}" data-akind="${esc(k)}" aria-pressed="${asKind === k}">${k ? assetIcon(k, 'xs') : ''}${esc(l)} <span class="n">${n}</span></button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="View"><button data-aview="grid" class="${asView === 'grid' ? 'on' : ''}" aria-pressed="${asView === 'grid'}" title="Grid view">${icon('grid')}<span class="sr">Grid view</span></button><button data-aview="list" class="${asView === 'list' ? 'on' : ''}" aria-pressed="${asView === 'list'}" title="List view">${icon('list')}<span class="sr">List view</span></button></div>
+    </div>
+    <div class="as-body">${body}</div>`;
+  const qi = $('#asQ', pg);
+  if (hadFocus) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); }
+  qi.oninput = () => { asQuery = qi.value; renderAssets(); };
+  pg.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const d = b.dataset;
+    if ('aclose' in d) closePage();
+    else if ('aadd' in d) editAsset(null);
+    else if ('akind' in d) { asKind = d.akind; renderAssets(); }
+    else if (d.aview) { asView = d.aview; try { localStorage.setItem(VIEW_KEY, asView); } catch (_) { /* storage unavailable */ } renderAssets(); }
+    else if (d.aedit) editAsset(d.aedit);
+    else if (d.adel) removeAsset(d.adel);
+    else if (d.acopy) copyAssetLink(d.acopy);
+  };
+}
+async function copyAssetLink(id) {
+  const a = assetById(id);
+  if (!a) return;
+  try { await navigator.clipboard.writeText(a.url); toast('Link copied', 'copy'); } catch (_) { toast('Could not copy – open the asset and copy the link from the address bar', 'x'); }
+}
+function editAsset(id) {
+  const a = id ? assetById(id) : null;
+  if (id && !a) return;
+  const guess = (url, name) => assetKindLabel(assetKind(url, name));
+  modal(`<h3>${a ? 'Edit asset' : 'Add asset'}</h3>
+    <div class="row"><label for="asN">Name</label><input class="in" id="asN" dir="auto" value="${esc(a ? a.name : '')}" placeholder="e.g. Tender templates"></div>
+    <div class="row"><label for="asU">Google Drive link</label><input class="in" id="asU" value="${esc(a ? a.url : '')}" placeholder="https://drive.google.com/drive/folders/…" inputmode="url" autocomplete="off"></div>
+    <div class="row"><label for="asK">Type</label><div class="as-kind"><span id="asIco"></span><select class="in" id="asK">
+      <option value="auto">Detect from the link (${esc(guess(a ? a.url : '', a ? a.name : ''))})</option>
+      ${ASSET_KINDS.map(([k, l]) => `<option value="${k}" ${a && a.kind === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+      <small class="as-hint">Folder, Google Sheets, Docs and Slides links are detected. For an uploaded file (drive.google.com/file/…) end the name with .xlsx, .docx, .pdf… or pick the type.</small></div>
+    <div class="row"><label for="asNote">Note (optional)</label><input class="in" id="asNote" dir="auto" value="${esc(a ? a.note : '')}" placeholder="What is inside, who uses it"></div>
+    <div class="acts">${a ? `<a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener" style="margin-right:auto">${icon('ext')}Open</a>` : ''}<button class="btn" data-close>Cancel</button><button class="btn primary" id="asOk">${a ? 'Save' : 'Add asset'}</button></div>`, () => {
+    const upd = () => {
+      const k = $('#asK').value, url = $('#asU').value.trim(), name = $('#asN').value.trim();
+      $('#asK').options[0].textContent = `Detect from the link (${guess(url, name)})`;
+      $('#asIco').innerHTML = assetIcon(k === 'auto' ? assetKind(url, name) : k, 'sm');
+    };
+    upd();
+    $('#asU').oninput = upd; $('#asN').oninput = upd; $('#asK').onchange = upd;
+    $('#asOk').onclick = async () => {
+      const name = $('#asN').value.trim(), url = $('#asU').value.trim();
+      if (!name) return $('#asN').focus();
+      if (!/^https:\/\/\S+$/.test(url)) { toast('Paste the full link (https://…)', 'x'); return $('#asU').focus(); }
+      const v = { name, url, kind: $('#asK').value, note: $('#asNote').value.trim() };
+      closeModal();
+      const r = await act(() => (a ? dl.updateAsset(a.id, v) : dl.addAsset(v)));
+      if (r.ok) toast(a ? 'Asset saved' : `<b>${esc(name)}</b> added`, 'folder');
+    };
+  });
+}
+async function removeAsset(id) {
+  const a = assetById(id);
+  if (!a || !confirm(`Remove “${a.name}” from Assets? The file or folder stays in Google Drive.`)) return;
+  const r = await act(() => dl.deleteAsset(id));
+  if (r.ok) toast(`${esc(a.name)} removed`);
+}
+
 /* ---------------- sheets ---------------- */
 function sheet(id) {
   $$('.sheet').forEach((s) => s.classList.toggle('show', s.id === id));
   if (id === 'mailSheet') renderMailSheet();
   if (id === 'remSheet') renderRemSheet();
   if (id === 'teamSheet') renderTeamSheet();
-  $('#scrim').classList.toggle('show', !!id || !!cur);
+  $('#scrim').classList.toggle('show', !!id || !!cur || assetsOpen);
 }
 
 /* ---- email intake ---- */
@@ -1419,7 +1560,7 @@ function addColumn() {
 function bindMeMenu() {
   $('#meBtn').onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    const items = [['My profile', 'user', () => editProfile(me().id)]];
+    const items = [['My profile', 'user', () => editProfile(me().id)], ['Assets', 'folder', openAssets]];
     if (isAdmin()) items.push(['Team', 'users', () => sheet('teamSheet')]);
     if (S.mode === 'supabase' && pushSupported()) items.push(['Turn on notifications on this device', 'bell', () => enablePushUI()]);
     if (S.mode === 'supabase') items.push(['Sign out', 'left', async () => { await dl.signOut(); location.reload(); }]);
@@ -1436,6 +1577,7 @@ function bindStatic() {
   bindMeMenu();
   $('#mailBtn').onclick = () => sheet('mailSheet');
   $('#remBtn').onclick = () => sheet('remSheet');
+  $('#assetsBtn').onclick = openAssets;
   $('#teamBtn').onclick = () => sheet('teamSheet');
   $('#driveBtn').onclick = folderSettings;
   $('#syncBtn').onclick = () => syncMail();
@@ -1454,10 +1596,10 @@ function bindStatic() {
     if (e.key !== 'Escape') return;
     if ($('#modal').classList.contains('show')) return closeModal();
     if ($('.sheet.show')) return sheet(null);
-    if (cur) closePage();
+    if (cur || assetsOpen) closePage();
   });
   document.addEventListener('focusout', () => {
-    setTimeout(() => { if (pendingRepaint && !isEditing($('#page')) && !isEditing(openSheetEl())) { pendingRepaint = false; repaintOverlays(); } }, 0);
+    setTimeout(() => { if (pendingRepaint && !isEditing($('#page')) && !isEditing($('#assetsPage')) && !isEditing(openSheetEl())) { pendingRepaint = false; repaintOverlays(); } }, 0);
   }, true);
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', moveInk);

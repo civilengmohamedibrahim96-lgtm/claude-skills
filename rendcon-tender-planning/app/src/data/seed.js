@@ -32,6 +32,13 @@ export function seedState(now = Date.now()) {
       { id: u2, name: 'Eng. Sara Mostafa', email: 'sara@redcon.example', role: 'engineer', color: '#2F7D7A', status: 'active', prefs: { browser: true, email: true }, hasColumn: true, order: 2 },
       { id: u3, name: 'Eng. Omar Khaled', email: 'omar@redcon.example', role: 'engineer', color: '#9C4A12', status: 'active', prefs: { browser: true, email: true }, hasColumn: true, order: 3 },
     ],
+    assets: [
+      { id: 'a1', name: 'Tender templates', url: 'https://drive.google.com/drive/folders/1demoTenderTemplates', kind: 'auto', note: 'Cover letters, forms and checklists', updatedAt: now, updatedBy: 'Mohamed Ibrahim' },
+      { id: 'a2', name: 'BOQ pricing template.xlsx', url: 'https://docs.google.com/spreadsheets/d/1demoBoq/edit', kind: 'auto', note: '', updatedAt: now, updatedBy: 'Mohamed Ibrahim' },
+      { id: 'a3', name: 'Technical offer template', url: 'https://docs.google.com/document/d/1demoTech/edit', kind: 'auto', note: '', updatedAt: now, updatedBy: 'Mohamed Ibrahim' },
+      { id: 'a4', name: 'Company profile.pdf', url: 'https://drive.google.com/file/d/1demoProfile/view', kind: 'auto', note: '', updatedAt: now, updatedBy: 'Mohamed Ibrahim' },
+      { id: 'a5', name: 'Site layout', url: 'https://drive.google.com/file/d/1demoLayout/view', kind: 'cad', note: '', updatedAt: now, updatedBy: 'Mohamed Ibrahim' },
+    ],
     tenderTeam: [
       { id: 'tm1', name: 'Eng. Mina', ar: 'مينا', type: 'private', sort: 1 },
       { id: 'tm2', name: 'Eng. Merihan', ar: 'ميريهان', type: 'private', sort: 2 },

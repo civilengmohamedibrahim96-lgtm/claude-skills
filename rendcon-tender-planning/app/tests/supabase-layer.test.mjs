@@ -154,6 +154,7 @@ function boardTables() {
       status: 'open',
     }]),
     access_requests: ok([{ id: 'ar1', email: 'new@outside.example', created_at: '2026-11-26T10:00:00Z' }]),
+    assets: ok([{ id: 'a1', name: 'Templates', url: 'https://drive.google.com/drive/folders/1x', kind: 'auto', note: '', updated_by: 'Mina', updated_at: '2026-11-29T10:00:00Z' }]),
   };
 }
 
@@ -240,6 +241,7 @@ test('loadBoard maps hand-made rows to the exact BoardState', async () => {
     },
     folders: { root: 'https://sp.example/root' },
     accessRequests: [{ id: 'ar1', email: 'new@outside.example', at: t('2026-11-26T10:00:00Z') }],
+    assets: [{ id: 'a1', name: 'Templates', url: 'https://drive.google.com/drive/folders/1x', kind: 'auto', note: '', updatedAt: t('2026-11-29T10:00:00Z'), updatedBy: 'Mina' }],
   });
 });
 
@@ -506,4 +508,16 @@ test('signIn maps auth errors to ok:false and init reports the session state', a
   const anon = make();
   assert.deepEqual(await anon.layer.init(), { signedIn: false });
   assert.equal(await anon.layer.getSession(), null);
+});
+
+test('assets: add validates and stamps the author; a missing table loads as an empty list', async () => {
+  const { layer, client } = make({ session: { user: { email: 'mina@redcon.com' } }, tables: { ...boardTables(), 'assets.insert': ok({ id: 'a9' }) } });
+  await layer.loadBoard();
+  assert.equal(await layer.addAsset({ name: ' BOQ ', url: 'https://docs.google.com/spreadsheets/d/1', kind: 'excel' }), 'a9');
+  const ins = client.log.from.find((r) => r.table === 'assets' && r.terminal === 'insert');
+  assert.deepEqual(ins.ops.find(([m]) => m === 'insert')[1], { name: 'BOQ', url: 'https://docs.google.com/spreadsheets/d/1', kind: 'excel', note: '', updated_by: 'Mina' });
+  await assert.rejects(layer.addAsset({ name: 'x', url: 'drive.google.com/x' }), /full link/);
+  await assert.rejects(layer.updateAsset('a1', { name: '  ' }), /Write a name/);
+  const { layer: l2 } = make({ session: { user: { email: 'mina@redcon.com' } }, tables: { ...boardTables(), assets: fail('relation "public.assets" does not exist') } });
+  assert.deepEqual((await l2.loadBoard()).assets, []);
 });

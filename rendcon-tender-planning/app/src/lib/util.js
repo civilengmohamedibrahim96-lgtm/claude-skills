@@ -112,3 +112,51 @@ export const folderKind = (url) => (FOLDER_HOSTS.test(String(url || '')) ? 'oned
 
 /** Short text for a folder link: host + path without the scheme. */
 export const folderLabel = (url) => String(url || '').replace(/^https?:\/\//, '');
+
+/* ---------------- assets (Google Drive links) ---------------- */
+/** Asset types, in the order the type picker shows them: [key, label]. */
+export const ASSET_KINDS = [
+  ['folder', 'Folder'], ['excel', 'Excel'], ['word', 'Word'], ['ppt', 'PowerPoint'], ['pdf', 'PDF'],
+  ['cad', 'CAD drawing'], ['image', 'Image'], ['video', 'Video'], ['zip', 'Archive'], ['file', 'Other file'],
+];
+const EXT_KIND = {
+  xlsx: 'excel', xls: 'excel', xlsm: 'excel', xlsb: 'excel', csv: 'excel', ods: 'excel',
+  docx: 'word', doc: 'word', dotx: 'word', rtf: 'word', odt: 'word', txt: 'word',
+  pptx: 'ppt', ppt: 'ppt', potx: 'ppt', odp: 'ppt',
+  pdf: 'pdf',
+  dwg: 'cad', dxf: 'cad', rvt: 'cad', ifc: 'cad', skp: 'cad',
+  png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', svg: 'image', heic: 'image',
+  mp4: 'video', mov: 'video', avi: 'video', mkv: 'video', webm: 'video',
+  zip: 'zip', rar: 'zip', '7z': 'zip', tar: 'zip', gz: 'zip',
+};
+/** A Drive MIME type (from the Drive API, or a pasted one) → asset type, or '' when unknown. */
+export function kindFromMime(mime) {
+  const m = String(mime || '').toLowerCase();
+  if (!m) return '';
+  if (m.includes('folder')) return 'folder';
+  if (m.includes('spreadsheet') || m.includes('excel') || m === 'text/csv') return 'excel';
+  if (m.includes('wordprocessing') || m.includes('msword') || m.includes('google-apps.document')) return 'word';
+  if (m.includes('presentation') || m.includes('powerpoint')) return 'ppt';
+  if (m === 'application/pdf') return 'pdf';
+  if (m.startsWith('image/')) return 'image';
+  if (m.startsWith('video/')) return 'video';
+  if (m.includes('zip') || m.includes('compressed') || m.includes('rar')) return 'zip';
+  if (m.includes('dwg') || m.includes('dxf')) return 'cad';
+  return '';
+}
+/**
+ * Guesses the asset type from its link and name. Google Drive folder links → folder; Google Sheets / Docs / Slides
+ * links → Excel / Word / PowerPoint; otherwise the file extension in the name or the link; else 'file'.
+ */
+export function assetKind(url, name = '') {
+  const u = String(url || '');
+  if (/drive\.google\.com\/(drive\/(u\/\d+\/)?(folders|mobile\/folders)|open\?.*folder|embeddedfolderview)/i.test(u) || /\/folders\//i.test(u)) return 'folder';
+  if (/docs\.google\.com\/spreadsheets\//i.test(u)) return 'excel';
+  if (/docs\.google\.com\/document\//i.test(u)) return 'word';
+  if (/docs\.google\.com\/presentation\//i.test(u)) return 'ppt';
+  const ext = (s) => { const m = String(s || '').split(/[?#]/)[0].match(/\.([a-z0-9]{1,5})$/i); return m ? EXT_KIND[m[1].toLowerCase()] : ''; };
+  return ext(name) || ext(u) || 'file';
+}
+/** The type to show: the saved one when set, else the guess. */
+export const assetType = (a) => (a && a.kind && a.kind !== 'auto' ? a.kind : assetKind(a && a.url, a && a.name));
+export const assetKindLabel = (k) => (ASSET_KINDS.find((x) => x[0] === k) || ['file', 'Other file'])[1];

@@ -139,6 +139,17 @@ function mapReview(r) {
   };
 }
 
+const ASSET_KINDS = ['auto', 'folder', 'excel', 'word', 'ppt', 'pdf', 'cad', 'image', 'video', 'zip', 'file'];
+/** Asset patch → table row, validated. `all` = add (every field required). */
+function assetRow(patch, all) {
+  const row = {};
+  if (all || 'name' in patch) { const n = String(patch.name ?? '').trim(); if (!n) throw new Error('Write a name'); row.name = n; }
+  if (all || 'url' in patch) { const u = String(patch.url ?? '').trim(); if (!/^https:\/\/\S+$/.test(u)) throw new Error('Paste the full link (https://…)'); row.url = u; }
+  if (all || 'kind' in patch) row.kind = ASSET_KINDS.includes(patch.kind) ? patch.kind : 'auto';
+  if (all || 'note' in patch) row.note = String(patch.note ?? '').trim();
+  return row;
+}
+
 function userAgent() {
   return typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '';
 }
@@ -163,7 +174,7 @@ export function createSupabaseDataLayer({
   }
 
   async function loadBoard() {
-    const [session, people, team, tags, projects, seen, reminders, deliveries, settings, runs, processed, reviews, requests] = await Promise.all([
+    const [session, people, team, tags, projects, seen, reminders, deliveries, settings, runs, processed, reviews, requests, assets] = await Promise.all([
       client.auth.getSession(),
       client.from('people').select('*').eq('active', true).order('board_order'),
       client.from('tender_team').select('*').order('sort').order('name'),
@@ -177,6 +188,7 @@ export function createSupabaseDataLayer({
       client.from('processed_messages').select('*, projects(title)').order('processed_at', { ascending: false }).limit(30),
       client.from('review_queue').select('*').eq('status', 'open').order('created_at', { ascending: false }),
       client.from('access_requests').select('*').order('created_at', { ascending: false }),
+      client.from('assets').select('*').order('name'),
     ]);
 
     const email = session?.data?.session?.user?.email ?? '';
@@ -230,6 +242,10 @@ export function createSupabaseDataLayer({
       folders: { root: (settingsMap.folders ?? {}).rootUrl ?? '' },
       // only admins can read these (RLS); before this table exists the error is ignored
       accessRequests: (requests?.error ? [] : requests?.data ?? []).map((r) => ({ id: r.id, email: r.email, at: ms(r.created_at) })),
+      // before the assets migration runs the error is ignored and the page is empty
+      assets: (assets?.error ? [] : assets?.data ?? []).map((a) => ({
+        id: a.id, name: a.name, url: a.url, kind: a.kind ?? 'auto', note: a.note ?? '', updatedAt: ms(a.updated_at), updatedBy: a.updated_by ?? '',
+      })),
     };
   }
 
@@ -532,6 +548,23 @@ export function createSupabaseDataLayer({
     async removeTenderMember(id) {
       // Projects keep their row: the foreign key is ON DELETE SET NULL, so their tender becomes null.
       unwrap(await client.from('tender_team').delete().eq('id', id));
+    },
+
+    // ---- assets ----
+    async addAsset({ name, url, kind = 'auto', note = '' }) {
+      const who = await currentMe();
+      const row = unwrap(await client.from('assets').insert({ ...assetRow({ name, url, kind, note }, true), updated_by: who.name }).select('id').single());
+      return row.id;
+    },
+
+    async updateAsset(id, patch) {
+      const who = await currentMe();
+      const row = assetRow(patch, false);
+      if (Object.keys(row).length) unwrap(await client.from('assets').update({ ...row, updated_by: who.name, updated_at: isoNow() }).eq('id', id));
+    },
+
+    async deleteAsset(id) {
+      unwrap(await client.from('assets').delete().eq('id', id));
     },
 
     async updateSettings(patch) {

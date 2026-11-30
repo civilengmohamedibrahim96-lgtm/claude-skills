@@ -92,3 +92,19 @@ test('avatar never lets a stored colour break out of the style attribute', () =>
   assert.ok(out.includes('style="background:#5B5B57"'));
   assert.ok(avatar({ name: 'A B', color: '#EE6A1F' }).includes('style="background:#EE6A1F"'));
 });
+
+test('assetKind guesses the icon from Drive links and file names', async () => {
+  const { assetKind, assetType, kindFromMime } = await import('../src/lib/util.js');
+  assert.equal(assetKind('https://drive.google.com/drive/folders/1AbC?usp=sharing'), 'folder');
+  assert.equal(assetKind('https://drive.google.com/drive/u/0/folders/1AbC'), 'folder');
+  assert.equal(assetKind('https://docs.google.com/spreadsheets/d/1x/edit?usp=sharing&rtpof=true'), 'excel');
+  assert.equal(assetKind('https://docs.google.com/document/d/1x/edit'), 'word');
+  assert.equal(assetKind('https://docs.google.com/presentation/d/1x/edit'), 'ppt');
+  assert.equal(assetKind('https://drive.google.com/file/d/1x/view', 'Offer.PDF'), 'pdf');
+  assert.equal(assetKind('https://drive.google.com/file/d/1x/view', 'Plan.dwg'), 'cad');
+  assert.equal(assetKind('https://drive.google.com/file/d/1x/view', 'Something'), 'file');
+  assert.equal(assetType({ url: 'https://drive.google.com/file/d/1x/view', name: 'a', kind: 'word' }), 'word');
+  assert.equal(assetType({ url: 'https://drive.google.com/drive/folders/1', name: 'a', kind: 'auto' }), 'folder');
+  assert.equal(kindFromMime('application/vnd.google-apps.folder'), 'folder');
+  assert.equal(kindFromMime('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), 'excel');
+});
