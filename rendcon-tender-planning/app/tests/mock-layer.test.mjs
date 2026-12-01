@@ -308,3 +308,39 @@ test('chat: one-to-one and to everyone, private, unread marks per person', async
   await l.markChatRead('u2');
   assert.equal((await l.loadBoard()).chatReads.u2, t);
 });
+
+test('column lock: owner locks with a password; others are refused; admin unlocks and resets', async () => {
+  const storage = memStorage();
+  const dl = make(storage);
+  await dl.markChatRead('all');   // any write saves the demo board to storage
+  const st = JSON.parse(storage.getItem(MOCK_KEY));
+  const admin = st.meId;
+  const eng = st.users.find((u) => u.hasColumn && u.role !== 'admin');
+  const other = st.users.find((u) => u.hasColumn && u.role !== 'admin' && u.id !== eng.id);
+  const proj = st.projects.find((p) => p.columnId === eng.id);
+  st.meId = eng.id;
+  storage.setItem(MOCK_KEY, JSON.stringify(st));
+  const as = (id) => { const s2 = JSON.parse(storage.getItem(MOCK_KEY)); s2.meId = id; storage.setItem(MOCK_KEY, JSON.stringify(s2)); return make(storage); };
+
+  let me = as(eng.id);
+  await assert.rejects(me.lockColumn(null), /Choose a lock password first/);
+  await assert.rejects(me.lockColumn('abc'), /at least 4/);
+  await me.lockColumn('s3cret');
+  assert.ok(!storage.getItem(MOCK_KEY).includes('s3cret'), 'password is not stored in plain text');
+  let b = await me.loadBoard();
+  assert.deepEqual([b.users.find((u) => u.id === eng.id).locked, b.users.find((u) => u.id === eng.id).lockHasPw], [true, true]);
+  await assert.rejects(me.updateProject(proj.id, { status: 'x' }), /column is locked/);
+  const o = as(other.id);
+  await assert.rejects(o.moveProject(proj.id, other.id, [proj.id]), /column is locked/);
+  await assert.rejects(o.unlockColumn(eng.id, 's3cret'), /Only the owner/);
+  me = as(eng.id);
+  assert.equal(await me.unlockColumn(eng.id, 'wrong'), 'wrong');
+  assert.equal(await me.unlockColumn(eng.id, 's3cret'), 'ok');
+  await me.updateProject(proj.id, { status: 'mine' });
+  await me.lockColumn(null);
+  const a = as(admin);
+  await a.updateProject(proj.id, { status: 'admin edit' });
+  await a.resetColumnLock(eng.id);
+  b = await a.loadBoard();
+  assert.deepEqual([b.users.find((u) => u.id === eng.id).locked, b.users.find((u) => u.id === eng.id).lockHasPw], [false, false]);
+});

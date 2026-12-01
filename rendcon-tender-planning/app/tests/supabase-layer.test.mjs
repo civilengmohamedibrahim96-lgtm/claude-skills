@@ -38,7 +38,8 @@ function fakeClient({ tables = {}, rpcs = {}, functions = {}, auth = {}, session
     },
     rpc(fn, args) {
       log.rpc.push({ fn, args });
-      return Promise.resolve(rpcs[fn] ?? ok(null));
+      const r = rpcs[fn] ?? ok(null);
+      return Promise.resolve(typeof r === 'function' ? r(args) : r);
     },
     functions: {
       invoke(name, opts) {
@@ -158,16 +159,17 @@ function boardTables() {
     calls: ok([{ id: 'c1', caller_id: 'u2', callee_id: 'u1', status: 'missed', created_at: '2026-11-30T09:00:00Z', answered_at: null, seen_at: null }]),
     messages: ok([{ id: 'g2', sender_id: 'u1', recipient_id: null, body: 'All: meeting at 1', created_at: '2026-11-30T10:00:00Z' }, { id: 'g1', sender_id: 'u2', recipient_id: 'u1', body: 'Sign the BOQ', created_at: '2026-11-30T09:30:00Z' }]),
     chat_reads: ok([{ person_id: 'u1', thread: 'all', read_at: '2026-11-30T10:00:00Z' }]),
+    column_locks: ok([{ person_id: 'u1', locked: true, has_password: true }]),
   };
 }
 
 const USER_MINA = {
   id: 'u1', name: 'Mina', email: 'Mina@Redcon.com', role: 'admin', color: '#111111', status: 'active',
-  prefs: { browser: false, email: true }, hasColumn: true, order: 0, leader: true,
+  prefs: { browser: false, email: true }, hasColumn: true, order: 0, leader: true, locked: true, lockHasPw: true,
 };
 const USER_MOHAMED = {
   id: 'u2', name: 'Mohamed', email: '', role: 'engineer', color: '#EE6A1F', status: 'active',
-  prefs: { browser: true, email: false }, hasColumn: false, order: 1, leader: false,
+  prefs: { browser: true, email: false }, hasColumn: false, order: 1, leader: false, locked: false, lockHasPw: false,
 };
 
 test('assertDataLayer accepts a complete layer and names missing methods', () => {
@@ -571,4 +573,32 @@ test('chat: rpc names and arguments, push call; missing chat tables load as an e
   const { layer: l2 } = make({ session: { user: { email: 'mina@redcon.com' } }, tables: { ...boardTables(), messages: fail('relation "public.messages" does not exist'), chat_reads: fail('relation "public.chat_reads" does not exist') } });
   const b = await l2.loadBoard();
   assert.deepEqual([b.messages, b.chatReads], [[], {}]);
+});
+
+test('column lock: rpc names and arguments; the password goes only to the database', async () => {
+  const calls = [];
+  const { layer, client } = make({ rpcs: {
+    rpc_lock_column: (a) => { calls.push(['lock', a]); return ok(null); },
+    rpc_unlock_column: (a) => { calls.push(['unlock', a]); return ok(a.p_password === 'right' ? 'ok' : 'wrong'); },
+    rpc_reset_column_lock: (a) => { calls.push(['reset', a]); return ok(null); },
+  } });
+  await layer.lockColumn('s3cret');
+  await layer.lockColumn();
+  assert.equal(await layer.unlockColumn('u1', 'nope'), 'wrong');
+  assert.equal(await layer.unlockColumn('u1', 'right'), 'ok');
+  await layer.resetColumnLock('u1');
+  assert.deepEqual(calls, [
+    ['lock', { p_new_password: 's3cret' }],
+    ['lock', { p_new_password: null }],
+    ['unlock', { p_person: 'u1', p_password: 'nope' }],
+    ['unlock', { p_person: 'u1', p_password: 'right' }],
+    ['reset', { p_person: 'u1' }],
+  ]);
+  assert.equal(client.log.from.length, 0);
+});
+
+test('column lock: before the migration runs nothing is locked', async () => {
+  const { layer } = make({ session: { user: { email: 'mina@redcon.com' } }, tables: { ...boardTables(), column_locks: fail('relation "public.column_locks" does not exist') } });
+  const b = await layer.loadBoard();
+  assert.ok(b.users.every((u) => u.locked === false && u.lockHasPw === false));
 });

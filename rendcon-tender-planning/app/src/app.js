@@ -36,6 +36,9 @@ try { asView = localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'; } ca
 const VIEWS = ['board', 'kanban', 'gantt', 'wall'];
 const VIEWS_KEY = 'rendcon-main-view-v1';
 let view = 'board';
+const MINE_KEY = 'rendcon-only-mine-v1';
+let onlyMine = false;
+try { onlyMine = localStorage.getItem(MINE_KEY) === '1'; } catch (_) { /* storage unavailable */ }
 try { const v = localStorage.getItem(VIEWS_KEY); if (VIEWS.includes(v)) view = v; } catch (_) { view = 'board'; }
 let ganttDone = false;
 const SORT_KEY = 'rendcon-sort-v1';
@@ -54,6 +57,15 @@ function derive() {
 }
 const me = () => S.me;
 const isAdmin = () => !!S.me && S.me.role === 'admin';
+const isLeader = () => !!S.me && !!S.me.leader;
+/** the admin and the team leader can always change a locked column */
+const canOverrideLock = () => isAdmin() || isLeader();
+const colLocked = (id) => { const u = id ? S.users.find((x) => x.id === id) : null; return !!(u && u.locked); };
+/** may the signed-in person change projects in this column? (null/'' = Unassigned, always open) */
+const canEditCol = (id) => !colLocked(id || null) || canOverrideLock();
+/** "Only my column": on, and the signed-in person has a column to show */
+const myColId = () => (S.me && S.columns.some((c) => c.id === S.me.id) ? S.me.id : null);
+const mineOnly = () => onlyMine && !!myColId();
 const userById = (id) => S.users.find((u) => u.id === id);
 const colById = (id) => S.columns.find((c) => c.id === id);
 const colUser = (c) => c && userById(c.userId);
@@ -162,6 +174,7 @@ function statusOptions() {
 }
 /** Filters: AND across groups, OR inside a group (e.g. two engineers = either one). */
 function matches(p) {
+  if (mineOnly() && (p.columnId || null) !== myColId()) return false;
   if (filterTags.size) {
     const groups = {};
     filterTags.forEach((t) => { const g = /^(type|tm|eng|due|st):/.test(t) ? t.split(':')[0] : 'tag:' + t; (groups[g] = groups[g] || []).push(t); });
@@ -237,20 +250,27 @@ function colHTML(col, unassigned) {
   const foldOpen = openFolds.has(sk) || (filtering && subShown.length > 0);
   const u = colUser(col);
   const canEdit = !unassigned && (isAdmin() || u.id === S.me.id);
-  return `<section class="col ${unassigned ? 'unassigned' : ''}" data-col="${esc(col ? col.id : '')}">
+  const locked = !unassigned && !!u.locked, mine = !unassigned && u.id === S.me.id, writable = canEditCol(col ? col.id : null);
+  const lockTip = locked
+    ? (mine ? 'Your column is locked. Click to unlock it.' : canOverrideLock() ? `${u.name}'s column is locked. You can still change it.` : `${u.name}'s column is locked. Only the admin or the team leader can change it.`)
+    : 'Lock my column with a password';
+  const lockBtn = unassigned || !(locked || mine) ? ''
+    : `<button class="btn ghost icon sm lock-btn ${locked ? 'on' : ''}" data-lock="${esc(u.id)}" data-nodrag title="${esc(lockTip)}" aria-label="${esc(lockTip)}">${icon(locked ? 'lock' : 'unlock')}</button>`;
+  return `<section class="col ${unassigned ? 'unassigned' : ''} ${locked ? 'locked' : ''} ${writable ? '' : 'ro'}" data-col="${esc(col ? col.id : '')}">
     <div class="col-head">
       ${unassigned ? `<div class="col-who"><div class="avatar">${icon('mail')}</div><div class="col-title"><span>Unassigned projects</span><small>New jobs land here${workload(items)}</small></div></div>`
         : `<${canEdit ? 'button' : 'div'} class="col-who" ${canEdit ? `data-profile="${esc(u.id)}" title="Edit ${esc(u.name)}'s profile"` : ''}>${avatar(u)}<div class="col-title"><span dir="auto">${esc(u.name)}${u.leader ? `<i class="lead-crown" title="Team leader">${icon('crown')}</i>` : ''}</span><small>${items.length} project${items.length === 1 ? '' : 's'}${workload(items)}${canEdit ? `<span class="edit-hint">${icon('edit')}</span>` : ''}</small></div></${canEdit ? 'button' : 'div'}>`}
+      ${lockBtn}
       <span class="col-count">${shown.length}</span>
       ${unassigned || !isAdmin() ? '' : `<button class="btn ghost icon sm" data-colmenu="${esc(col.id)}" aria-label="Column options">${icon('dots')}</button>`}
     </div>
     <div class="col-sort"><button class="sort-btn" data-sort="${esc(sk)}" title="Sort this column">${icon('sort')}<span>${SORTS[skey][1]}</span>${icon('chev', 'chev')}</button></div>
-    <div class="col-list" data-list="${esc(col ? col.id : '')}">${shown.map(cardHTML).join('') || `<div class="empty-col">${unassigned ? 'No unassigned projects' : 'Drag a project here to assign it'}</div>`}</div>
+    <div class="col-list" data-list="${esc(col ? col.id : '')}">${shown.map(cardHTML).join('') || `<div class="empty-col">${unassigned ? 'No unassigned projects' : writable ? 'Drag a project here to assign it' : 'Locked column'}</div>`}</div>
     ${subs.length ? `<div class="sub-fold ${foldOpen ? 'open' : ''}">
       <button class="sub-fold-h" data-fold="${esc(sk)}" aria-expanded="${foldOpen}">${icon('check', 'ok')}<span>Submitted</span><span class="col-count">${filtering ? `${subShown.length}/${subs.length}` : subs.length}</span><span class="grow"></span>${icon('chev', 'chev')}</button>
       <div class="collapse ${foldOpen ? '' : 'closed'}"><div><div class="sub-fold-list">${subShown.map(cardHTML).join('') || '<div class="empty-col">No submitted projects match</div>'}</div></div></div>
     </div>` : ''}
-    <div class="col-foot"><button class="btn sm add-card" data-add="${esc(col ? col.id : '')}">${icon('plus')}Add project</button></div>
+    <div class="col-foot">${writable ? `<button class="btn sm add-card" data-add="${esc(col ? col.id : '')}">${icon('plus')}Add project</button>` : `<span class="lock-note">${icon('lock')}Locked: view only</span>`}</div>
   </section>`;
 }
 
@@ -272,8 +292,8 @@ function renderBoard() {
   }
   const sl = b.scrollLeft;
   const cols = S.columns.filter((c) => colUser(c)).sort((a, b2) => S.users.indexOf(colUser(a)) - S.users.indexOf(colUser(b2)));
-  const ef = engFilters(), showCol = (id) => !ef.length || ef.includes(id);
-  b.innerHTML = (showCol('un') ? colHTML(null, true) : '') + cols.filter((c) => showCol(c.id)).map((c) => colHTML(c, false)).join('') + (isAdmin() && !ef.length ? `<button class="add-col" id="addCol">${icon('plus')}Add engineer</button>` : '');
+  const ef = engFilters(), mo = mineOnly(), showCol = (id) => (mo ? id === myColId() : !ef.length || ef.includes(id));
+  b.innerHTML = (showCol('un') ? colHTML(null, true) : '') + cols.filter((c) => showCol(c.id)).map((c) => colHTML(c, false)).join('') + (isAdmin() && !ef.length && !mo ? `<button class="add-col" id="addCol">${icon('plus')}Add engineer</button>` : '');
   b.scrollLeft = sl;
   renderFilters();
   renderHeader();
@@ -320,6 +340,8 @@ function renderHeader() {
   $('#remCount').toggleAttribute('data-zero', !uc);
   $('#remBtn').setAttribute('aria-label', `Reminders (${uc})`);
   $('#teamBtn').hidden = !isAdmin();
+  const mb = $('#mineBtn');
+  if (mb) { mb.hidden = !myColId(); mb.setAttribute('aria-pressed', String(mineOnly())); mb.classList.toggle('on', mineOnly()); }
   $('#meBtn').innerHTML = avatar(S.me);
   if (calls) $('#pinBar').innerHTML = calls.pinBarHTML();
   $('#resetBtn').hidden = S.mode !== 'mock';
@@ -375,7 +397,7 @@ function kStage(p) {
 function kcardHTML(p) {
   const du = isSubmitted(p) ? { cls: '', rel: 'Submitted' } : dueInfo(p.due);
   const eng = colUser(colById(p.columnId));
-  return `<button type="button" class="kcard" draggable="true" data-open="${esc(p.id)}" data-kid="${esc(p.id)}">
+  return `<button type="button" class="kcard" draggable="${canEditCol(p.columnId) ? 'true' : 'false'}" data-open="${esc(p.id)}" data-kid="${esc(p.id)}">
     <b dir="auto">${esc(p.title)}</b>
     <span class="kmeta">${icon('cal')}<span class="${du.cls}">${p.due ? esc(fmtShort(p.due)) : 'No date'}</span>${p.due && !isSubmitted(p) ? `<span class="${du.cls}">· ${esc(du.rel)}</span>` : ''}<span class="grow"></span>${eng ? avatar(eng, 'xs') : ''}</span>
   </button>`;
@@ -394,6 +416,8 @@ function kanbanHTML() {
   }).join('');
 }
 async function kanbanDrop(id, stage, x, y) {
+  const lp = proj(id);
+  if (lp && !canEditCol(lp.columnId)) { toast(`${esc(colName(lp.columnId))}'s column is locked. Only the admin or the team leader can change it.`, 'lock', 4500); return; }
   const p = proj(id);
   if (!p) return;
   const from = kStage(p);
@@ -498,14 +522,14 @@ function wallItem(p) {
 }
 function wallHTML() {
   ensureWallFonts();
-  const cols = engineerCols().map((c) => ({ name: shortName(colUser(c).name), id: c.id }));
+  const cols = engineerCols().filter((c) => !mineOnly() || c.id === myColId()).map((c) => ({ name: shortName(colUser(c).name), id: c.id, locked: !!colUser(c).locked }));
   const un = S.projects.filter((p) => !p.columnId && !isSubmitted(p) && matches(p));
   if (un.length) cols.push({ name: 'Not assigned', id: null });
   const colsHTML = cols.map((c, i) => {
     const mine = S.projects.filter((p) => (p.columnId || null) === c.id && matches(p));
     const act_ = mine.filter((p) => !isSubmitted(p)).sort(byDue);
     const done = mine.filter(isSubmitted).sort((a, b2) => (b2.due || '').localeCompare(a.due || '')).slice(0, 3);
-    return `<div class="wcol" style="--wc:${MARKERS[i % MARKERS.length]}"><h3 class="wname" dir="auto">${esc(c.name)}</h3><div class="wname-u"></div>
+    return `<div class="wcol" style="--wc:${MARKERS[i % MARKERS.length]}"><h3 class="wname" dir="auto">${esc(c.name)}${c.locked ? `<span class="wlock" title="Locked column">${icon('lock')}</span>` : ''}</h3><div class="wname-u"></div>
       ${act_.map(wallItem).join('') || '<div class="wempty">nothing on ✌</div>'}${done.map(wallItem).join('')}</div>`;
   }).join('');
   const t = new Date();
@@ -581,6 +605,12 @@ function openMore(open) {
 }
 function bindViews() {
   $('#views').addEventListener('click', (e) => { const t = e.target.closest('[data-view]'); if (t) setView(t.dataset.view); });
+  $('#mineBtn').addEventListener('click', () => {
+    onlyMine = !mineOnly();
+    try { localStorage.setItem(MINE_KEY, onlyMine ? '1' : '0'); } catch (_) { /* storage unavailable */ }
+    renderBoard();
+    toast(onlyMine ? 'Showing only your column. Click <b>Only mine</b> again to see everyone.' : 'Showing every column', 'user');
+  });
   $('#moreBtn').addEventListener('click', (e) => { e.stopPropagation(); openMore(); });
   $('#morePop').addEventListener('click', (e) => { if (e.target.closest('.mi') && !e.target.closest('#syncBtn')) openMore(false); });
   document.addEventListener('click', (e) => { if (!e.target.closest('.more-wrap')) openMore(false); });
@@ -628,7 +658,8 @@ function bindBoardDrag() {
     const card = e.target.closest('.card');
     if (!card || e.button > 0) return;
     const fromList = card.closest('.col-list');
-    drag = { card, id: card.dataset.id, x: e.clientX, y: e.clientY, started: false, fixed: !fromList, from: fromList ? fromList.dataset.list : null };
+    const fromId = fromList ? fromList.dataset.list || null : null;
+    drag = { card, id: card.dataset.id, x: e.clientX, y: e.clientY, started: false, fixed: !fromList || !canEditCol(fromId), from: fromId };
   });
   document.addEventListener('pointermove', (e) => {
     if (!drag) return;
@@ -639,7 +670,7 @@ function bindBoardDrag() {
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const col = el && el.closest('.col');
     $$('.col-list.over').forEach((l) => l.classList.remove('over'));
-    if (col) {
+    if (col && canEditCol(col.dataset.col || null)) {
       const list = $('.col-list', col);
       list.classList.add('over');
       const emp = $('.empty-col', list);
@@ -708,10 +739,11 @@ function bindBoardClicks() {
     const a = e.target.closest('[data-add]'); if (a) { newProject(a.dataset.add || null); return; }
     if (e.target.closest('#addCol')) { addColumn(); return; }
     const m = e.target.closest('[data-colmenu]'); if (m) { colMenu(m, m.dataset.colmenu); return; }
+    const lk = e.target.closest('[data-lock]'); if (lk) { lockMenu(lk, lk.dataset.lock); return; }
     const pr = e.target.closest('[data-profile]'); if (pr) { editProfile(pr.dataset.profile); return; }
     const so = e.target.closest('[data-sort]'); if (so) { sortMenu(so, so.dataset.sort); return; }
     const lg = e.target.closest('[data-log]'); if (lg) { toggleLog(lg.dataset.log); return; }
-    const sb = e.target.closest('[data-submit]'); if (sb) { setSubmitted(sb.dataset.submit); return; }
+    const sb = e.target.closest('[data-submit]'); if (sb) { const sp = proj(sb.dataset.submit); if (sp && !canEditCol(sp.columnId)) return; setSubmitted(sb.dataset.submit); return; }
     const fd = e.target.closest('[data-fold]'); if (fd) { toggleFold(fd); return; }
     const dd = e.target.closest('[data-due]');
     if (dd) {
@@ -869,6 +901,87 @@ function sortMenu(btn, k) {
   }, id === cur_ ? 'cur' : '']));
   $('#menu').style.minWidth = '250px';
 }
+/* ---------------- column lock ---------------- */
+function lockMenu(btn, id) {
+  const u = userById(id);
+  if (!u) return;
+  const mine = !!S.me && id === S.me.id, over = canOverrideLock();
+  const items = [];
+  if (!u.locked) {
+    if (!mine) return;
+    if (!u.lockHasPw) { lockPasswordModal(false); return; }
+    items.push(['Lock my column', 'lock', () => lockNow()]);
+    items.push(['Change lock password', 'edit', () => lockPasswordModal(true)]);
+  } else if (over) {
+    items.push([mine ? 'Unlock my column' : `Unlock ${esc(firstName(shortName(u.name)))}'s column`, 'unlock', async () => {
+      const r = await act(() => dl.unlockColumn(id, null));
+      if (r.ok) toast(mine ? 'Your column is unlocked' : `<b dir="auto">${esc(u.name)}</b>'s column is unlocked`, 'unlock');
+    }]);
+  } else if (mine) {
+    unlockModal(u); return;
+  } else {
+    toast(`<b dir="auto">${esc(u.name)}</b>'s column is locked. You can open and read its projects. Only the admin or the team leader can change them.`, 'lock', 5000);
+    return;
+  }
+  if (over && u.lockHasPw) {
+    items.push(['Reset lock password', 'trash', async () => {
+      if (!confirm(`Reset ${u.name}'s lock password? Their column is unlocked and they choose a new password next time they lock it.`)) return;
+      const r = await act(() => dl.resetColumnLock(id));
+      if (r.ok) toast('Lock password reset. The column is unlocked.', 'unlock');
+    }, 'danger']);
+  }
+  const r = btn.getBoundingClientRect();
+  menu(r.right - 230, r.bottom + 4, items);
+  $('#menu').style.minWidth = '230px';
+}
+async function lockNow() {
+  const r = await act(() => dl.lockColumn(null));
+  if (r.ok) toast('Your column is locked. Only you (with your password), the admin and the team leader can unlock it.', 'lock', 5000);
+}
+function lockPasswordModal(change) {
+  modal(`<h3>${change ? 'Change lock password' : 'Lock my column'}</h3>
+    <p class="modal-note">While your column is locked, nobody can change its projects except the admin and the team leader. Everyone can still open and read them, and comment. You unlock it with this password.</p>
+    <form id="lkForm" class="lk-form">
+      <div class="row"><label for="lkP1">${change ? 'New lock password' : 'Lock password'}</label><input class="in" id="lkP1" type="password" autocomplete="new-password" minlength="4" maxlength="72" required></div>
+      <div class="row"><label for="lkP2">Repeat password</label><input class="in" id="lkP2" type="password" autocomplete="new-password" minlength="4" maxlength="72" required></div>
+      <small class="modal-note">At least 4 characters. It is saved scrambled, so nobody can read it back. If you forget it, the admin or the team leader can reset it.</small>
+      <div class="auth-err" role="alert" id="lkErr"></div>
+      <div class="acts"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">${icon('lock')}${change ? 'Save and lock' : 'Lock my column'}</button></div>
+    </form>`, () => {
+    $('#lkForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const p1 = $('#lkP1').value, p2 = $('#lkP2').value;
+      if (p1.length < 4) { $('#lkErr').textContent = 'Use at least 4 characters'; return; }
+      if (p1 !== p2) { $('#lkErr').textContent = 'The two passwords do not match'; return; }
+      try { await dl.lockColumn(p1); } catch (err) { $('#lkErr').textContent = err && err.message ? err.message : 'Could not lock the column'; return; }
+      closeModal();
+      await refresh(true).catch(() => {});
+      toast('Your column is locked. Only you (with your password), the admin and the team leader can unlock it.', 'lock', 5000);
+    };
+  });
+}
+function unlockModal(u) {
+  modal(`<h3>Unlock my column</h3>
+    <p class="modal-note">Type your lock password. Your column stays unlocked until you lock it again.</p>
+    <form id="ulForm" class="lk-form">
+      <div class="row"><label for="ulP">Lock password</label><input class="in" id="ulP" type="password" autocomplete="current-password" required></div>
+      <div class="auth-err" role="alert" id="ulErr"></div>
+      <small class="modal-note">Forgot it? Ask the admin or the team leader to reset it.</small>
+      <div class="acts"><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">${icon('unlock')}Unlock</button></div>
+    </form>`, () => {
+    $('#ulForm').onsubmit = async (e) => {
+      e.preventDefault();
+      let res;
+      try { res = await dl.unlockColumn(u.id, $('#ulP').value); } catch (err) { $('#ulErr').textContent = err && err.message ? err.message : 'Could not unlock the column'; return; }
+      if (res === 'wrong') { $('#ulErr').textContent = 'Wrong password. Try again.'; $('#ulP').select(); return; }
+      if (res === 'wait') { $('#ulErr').textContent = 'Too many wrong tries. Wait 5 minutes, or ask the admin or the team leader.'; return; }
+      closeModal();
+      await refresh(true).catch(() => {});
+      toast('Your column is unlocked', 'unlock');
+    };
+  });
+}
+
 function colMenu(btn, id) {
   const r = btn.getBoundingClientRect(), u = colUser(colById(id));
   menu(r.right - 200, r.bottom + 4, [
@@ -1002,7 +1115,7 @@ function renderPage() {
     <div>
       <div class="panel">
         <h4>Details</h4>
-        <div class="field"><label for="pCol">Assigned to</label><select class="in" id="pCol"><option value="">Unassigned</option>${S.columns.filter((c) => colUser(c)).map((c) => `<option value="${c.id}" ${c.id === p.columnId ? 'selected' : ''}>${esc(colName(c.id))}</option>`).join('')}</select></div>
+        <div class="field"><label for="pCol">Assigned to</label><select class="in" id="pCol"><option value="">Unassigned</option>${S.columns.filter((c) => colUser(c)).map((c) => `<option value="${c.id}" ${c.id === p.columnId ? 'selected' : ''} ${c.id !== p.columnId && !canEditCol(c.id) ? 'disabled' : ''}>${esc(colName(c.id))}${colLocked(c.id) ? ' (locked)' : ''}</option>`).join('')}</select></div>
         <div class="field"><label for="pStatus">Status</label><input class="in" id="pStatus" value="${esc(p.status)}" dir="auto" placeholder="Write the current status…" list="statusList"></div>
         <datalist id="statusList"><option>Reviewing documents</option><option>Site visit scheduled</option><option>Queries sent to client</option><option>Pricing in progress</option><option>Waiting supplier quotes</option><option>Ready for submission</option><option>Submitted</option></datalist>
         <div class="field due-field"><label for="pDue">Submission date</label><div style="display:flex;gap:8px;align-items:center"><input class="in" type="date" id="pDue" value="${p.due || ''}"><span class="c-rel" style="${dueStyle}">${dinfo.rel}</span></div>
@@ -1044,6 +1157,20 @@ function renderPage() {
   bindPage(p);
   renderPane();
   moveInk();
+  if (!canEditCol(p.columnId)) lockPage(p);
+}
+/** A project in someone else's locked column: read and comment only (the database refuses changes anyway). */
+function lockPage(p) {
+  const pg = $('#page');
+  pg.classList.add('ro');
+  const body = $('.page-body', pg);
+  body.insertAdjacentHTML('beforebegin', `<div class="lock-banner">${icon('lock')}<span><b dir="auto">${esc(colName(p.columnId))}</b>'s column is locked. You can read this project and comment. Only the admin or the team leader can change it.</span></div>`);
+  $$('#pTitle, #pSubmit, .page-body > div:first-child :is(input, select, textarea, button)', pg).forEach((el) => {
+    if (el.id === 'subHead' || el.closest('#subHead')) return;
+    el.disabled = true;
+  });
+  const del = $('#pMore', pg);
+  if (del) del.disabled = true;
 }
 
 function subHTML(s) {

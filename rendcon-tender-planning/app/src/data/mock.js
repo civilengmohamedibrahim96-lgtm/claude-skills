@@ -127,6 +127,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
   const userOut = (u) => ({
     id: u.id, name: u.name, email: u.email || '', role: u.role, color: u.color, status: 'active',
     prefs: { browser: !!u.prefs.browser, email: !!u.prefs.email }, hasColumn: !!u.hasColumn, order: u.order, leader: !!u.leader,
+    locked: !!(u.lock && u.lock.locked), lockHasPw: !!(u.lock && u.lock.hash),
   });
 
   // ---- reminder engine ----
@@ -140,6 +141,22 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     const viewer = users.find((u) => u.id === st.meId);
     return viewer && viewer.prefs.browser ? { table: 'reminders', type: 'FIRED', record: { title: reminderTitle(p), body: n.msg, projectId: p ? p.id : null } } : null;
   }
+
+  // ---- column lock (demo: same rules as the server; the password is kept only as a salted hash) ----
+  const demoHash = (salt, pw) => { let h = 2166136261; for (const ch of salt + ':' + pw) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return salt + '$' + h.toString(36); };
+  const canEditCol = (st, colId) => {
+    if (!colId) return true;
+    const owner = st.users.find((u) => u.id === colId);
+    if (!owner || !owner.lock || !owner.lock.locked) return true;
+    const m = st.users.find((u) => u.id === st.meId);
+    return !!m && (m.role === 'admin' || !!m.leader);
+  };
+  const guardCol = (st, colId) => {
+    if (canEditCol(st, colId)) return;
+    const owner = st.users.find((u) => u.id === colId);
+    throw new Error(`${owner ? owner.name : 'This'}'s column is locked. Only the admin or the team leader can change it.`);
+  };
+  const guardP = (st, p) => guardCol(st, p ? p.columnId || null : null);
 
   const layer = {
     // ---- auth ----
@@ -170,6 +187,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
         const member = tender ? st.tenderTeam.find((x) => x.id === tender) : null;
         const col = columnId || null;
         if (col && !st.users.some((u) => u.id === col && u.hasColumn)) throw new Error('Column not found');
+        guardCol(st, col);
         const author = needMe(st);
         const p = makeProject(st, {
           title: t, client: client || '', tender: member ? member.id : null,
@@ -183,6 +201,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     async updateProject(id, patch = {}) {
       mutate((st) => {
         const p = findP(st, id);
+        guardP(st, p);
         const extra = [];
         if ('title' in patch) { const t = String(patch.title || '').trim(); if (!t) throw new Error('Write a project title'); p.title = t; }
         if ('client' in patch) p.client = patch.client || '';
@@ -204,13 +223,15 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
       });
     },
     async deleteProject(id) {
-      mutate((st) => { findP(st, id); st.projects = st.projects.filter((p) => p.id !== id); st.mail.log.forEach((l) => { if (l.pid === id) l.pid = null; }); });
+      mutate((st) => { guardP(st, findP(st, id)); st.projects = st.projects.filter((p) => p.id !== id); st.mail.log.forEach((l) => { if (l.pid === id) l.pid = null; }); });
     },
     async moveProject(id, columnId, orderedIds = []) {
       mutate((st) => {
         const p = findP(st, id);
         const prev = p.columnId ?? null, next = columnId || null;
         if (next && !st.users.some((u) => u.id === next && u.hasColumn)) throw new Error('Column not found');
+        guardCol(st, prev);
+        guardCol(st, next);
         p.columnId = next;
         const order = orderedIds.includes(id) ? orderedIds : [id, ...orderedIds];
         order.forEach((pid, i) => { const x = st.projects.find((q) => q.id === pid); if (x) x.pos = i; });
@@ -229,6 +250,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     async setDueDate(id, due) {
       return mutate((st) => {
         const p = findP(st, id);
+        guardP(st, p);
         const v = due || '';
         if ((p.due || '') === v) return false;
         p.dueHistory.unshift({ from: p.due || '', to: v, by: (me(st) || {}).name || 'email', at: now() });
@@ -243,6 +265,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     async toggleTag(id, tagId, on) {
       mutate((st) => {
         const p = findP(st, id);
+        guardP(st, p);
         if (!st.tags.some((t) => t.id === tagId)) throw new Error('Tag not found');
         if (on) { if (!p.tags.includes(tagId)) p.tags.push(tagId); } else p.tags = p.tags.filter((t) => t !== tagId);
         touch(st, p);
@@ -265,6 +288,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     async addSubtask(projectId, { text, due } = {}) {
       return mutate((st) => {
         const p = findP(st, projectId);
+        guardP(st, p);
         const s = { id: newId(), text: String(text || '').trim(), done: false, note: '', due: due || '' };
         if (!s.text) throw new Error('Write the sub-task first');
         p.subtasks.push(s);
@@ -276,6 +300,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
       mutate((st) => {
         const p = st.projects.find((x) => x.subtasks.some((s) => s.id === id));
         if (!p) throw new Error('Sub-task not found');
+        guardP(st, p);
         const s = p.subtasks.find((x) => x.id === id);
         if ('text' in patch) s.text = patch.text || '';
         if ('done' in patch) s.done = !!patch.done;
@@ -288,6 +313,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
       mutate((st) => {
         const p = st.projects.find((x) => x.subtasks.some((s) => s.id === id));
         if (!p) throw new Error('Sub-task not found');
+        guardP(st, p);
         p.subtasks = p.subtasks.filter((s) => s.id !== id);
         touch(st, p);
       });
@@ -295,6 +321,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     async addLink(projectId, { title, url } = {}) {
       return mutate((st) => {
         const p = findP(st, projectId);
+        guardP(st, p);
         const u = String(url || '').trim();
         if (!/^https?:\/\//i.test(u)) throw new Error('Paste the full link (https://…)');
         if (p.links.some((l) => l.url === u)) throw new Error('That link is already on this project');
@@ -308,6 +335,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
       mutate((st) => {
         const p = st.projects.find((x) => x.links.some((l) => l.id === id));
         if (!p) throw new Error('Link not found');
+        guardP(st, p);
         p.links = p.links.filter((l) => l.id !== id);
         touch(st, p);
       });
@@ -490,6 +518,55 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     },
     async deleteAsset(id) {
       mutate((st) => { needMe(st); st.assets = (st.assets || []).filter((x) => x.id !== id); });
+    },
+
+    // ---- column lock ----
+    async lockColumn(newPassword = null) {
+      mutate((st) => {
+        const m = needMe(st);
+        if (!m.hasColumn) throw new Error('You have no board column to lock');
+        m.lock = m.lock || { locked: false, hash: '', fails: 0, failedAt: 0 };
+        if (newPassword != null) {
+          if (m.lock.locked) throw new Error('Unlock your column first, then choose a new password');
+          const pw = String(newPassword);
+          if (pw.length < 4) throw new Error('Use at least 4 characters for the lock password');
+          if (pw.length > 72) throw new Error('Use at most 72 characters for the lock password');
+          m.lock.hash = demoHash(newId(), pw);
+          m.lock.fails = 0;
+        } else if (!m.lock.hash) throw new Error('Choose a lock password first');
+        m.lock.locked = true;
+      });
+    },
+    async unlockColumn(personId, password = null) {
+      return mutate((st) => {
+        const m = needMe(st);
+        const owner = st.users.find((u) => u.id === personId);
+        if (!owner) throw new Error('Person not found');
+        if (!(m.role === 'admin' || m.leader)) {
+          if (owner.id !== m.id) throw new Error('Only the owner, the admin or the team leader can unlock this column');
+          const l = owner.lock;
+          if (l && l.hash) {
+            const t = now();
+            if (l.fails >= 5 && t - l.failedAt < 5 * 60000) return 'wait';
+            if (password == null || demoHash(l.hash.split('$')[0], String(password)) !== l.hash) {
+              l.fails = !l.failedAt || t - l.failedAt > 5 * 60000 ? 1 : l.fails + 1;
+              l.failedAt = t;
+              return 'wrong';
+            }
+            l.fails = 0;
+          }
+        }
+        if (owner.lock) owner.lock.locked = false;
+        return 'ok';
+      });
+    },
+    async resetColumnLock(personId) {
+      mutate((st) => {
+        const m = needMe(st);
+        if (!(m.role === 'admin' || m.leader)) throw new Error('Only the admin or the team leader can reset a lock password');
+        const owner = st.users.find((u) => u.id === personId);
+        if (owner) owner.lock = { locked: false, hash: '', fails: 0, failedAt: 0 };
+      });
     },
 
     // ---- leader + calls ----

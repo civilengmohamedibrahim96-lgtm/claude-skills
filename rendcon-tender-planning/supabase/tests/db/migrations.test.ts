@@ -5,6 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationsDir = join(here, '..', '..', 'migrations');
@@ -21,6 +22,7 @@ const TABLES = [
   'review_queue', 'processed_messages', 'match_examples', 'mail_runs',
   'reminders', 'reminder_deliveries', 'push_subscriptions', 'settings',
   'access_requests', 'assets', 'calls', 'messages', 'chat_reads',
+  'column_locks', 'column_lock_secrets',
 ];
 
 // Shared-database state built in before(); tests run in declaration order.
@@ -49,7 +51,7 @@ async function one<T = Record<string, unknown>>(sql: string, params: unknown[] =
 }
 
 before(async () => {
-  db = new PGlite({ extensions: { pg_trgm } });
+  db = new PGlite({ extensions: { pg_trgm, pgcrypto } });
   await db.exec(shim);
   const files = readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
   for (const f of files) {
@@ -417,4 +419,63 @@ test('18. chat: one-to-one is private, everyone sees team messages, unread marks
   assert.deepEqual((await reads(ENGINEER)).rows.map((r) => r.thread).sort(), [adminId, 'all'].sort());
   assert.deepEqual((await reads(TWO)).rows, []);
   await assert.rejects(as(ENGINEER, 'authenticated', () => db.query('select public.rpc_mark_chat_read($1)', ['drop table'])), /bad conversation/);
+});
+
+test('19. column lock: owner locks with a hashed password; only admin and leader edit; reset clears it', async () => {
+  const TWO = 'two@redcon.example';
+  const twoId = (await one<{ id: string }>("select id from public.people where email = $1", [TWO])).id;
+  await db.query('update public.people set has_column = true where id in ($1, $2)', [engineerId, twoId]);
+  await db.query('update public.projects set assignee_id = $1 where id = $2', [engineerId, projectId]);
+  const sub = await one<{ id: string }>(`insert into public.subtasks (project_id, text) values ($1, 'BOQ') returning id`, [projectId]);
+
+  await assert.rejects(as(ENGINEER, 'authenticated', () => db.query('select public.rpc_lock_column()')), /Choose a lock password first/);
+  await assert.rejects(as(ENGINEER, 'authenticated', () => db.query('select public.rpc_lock_column($1)', ['abc'])), /at least 4/);
+  await as(ENGINEER, 'authenticated', () => db.query('select public.rpc_lock_column($1)', ['s3cret!']));
+  const secret = await one<{ pw_hash: string }>('select pw_hash from public.column_lock_secrets where person_id = $1', [engineerId]);
+  assert.match(secret.pw_hash, /^\$2[abxy]\$/);
+  assert.ok(!secret.pw_hash.includes('s3cret'));
+  // nobody signed in can read the hash; everyone on the team sees the lock
+  await assert.rejects(as(ENGINEER, 'authenticated', () => db.query('select * from public.column_lock_secrets')), /permission denied/);
+  await assert.rejects(as(ENGINEER, 'authenticated', () => db.query('update public.column_locks set locked = false')), /permission denied/);
+  const seen = await as(TWO, 'authenticated', () => one<{ locked: boolean; has_password: boolean }>('select locked, has_password from public.column_locks where person_id = $1', [engineerId]));
+  assert.deepEqual(seen, { locked: true, has_password: true });
+
+  // another engineer, and the owner, cannot change it; comments still work
+  for (const who of [TWO, ENGINEER]) {
+    await assert.rejects(as(who, 'authenticated', () => db.query(`update public.projects set status = 'x' where id = $1`, [projectId])), /column is locked/);
+    await assert.rejects(as(who, 'authenticated', () => db.query(`update public.subtasks set done = true where id = $1`, [sub.id])), /column is locked/);
+    await assert.rejects(as(who, 'authenticated', () => db.query(`insert into public.project_tags (project_id, tag_id) values ($1, 'pp')`, [projectId])), /column is locked/);
+    await assert.rejects(as(who, 'authenticated', () => db.query('select public.rpc_move_project($1, null, null)', [projectId])), /column is locked/);
+    await assert.rejects(as(who, 'authenticated', () => db.query(`select public.rpc_set_due_date($1, '2027-01-01')`, [projectId])), /column is locked/);
+    await assert.rejects(as(who, 'authenticated', () => db.query(`insert into public.projects (title, assignee_id) values ('New', $1)`, [engineerId])), /column is locked/);
+    await assert.rejects(as(who, 'authenticated', () => db.query('delete from public.projects where id = $1', [projectId])), /column is locked/);
+  }
+  await as(TWO, 'authenticated', () => db.query(`insert into public.comments (project_id, author_name, body) values ($1, 'Eng Two', 'ping')`, [projectId]));
+  // email sync (service role, no JWT) still updates it
+  await as(null, 'service_role', () => db.query(`update public.projects set status = 'from email' where id = $1`, [projectId]));
+  // the admin edits a locked column
+  await as(ADMIN, 'authenticated', () => db.query(`update public.projects set status = 'admin edit' where id = $1`, [projectId]));
+  await as(ADMIN, 'authenticated', () => db.query(`update public.subtasks set done = true where id = $1`, [sub.id]));
+
+  // only the owner may unlock with a password; wrong tries are counted and then paused
+  await assert.rejects(as(TWO, 'authenticated', () => db.query('select public.rpc_unlock_column($1, $2)', [engineerId, 's3cret!'])), /Only the owner/);
+  await assert.rejects(as(ENGINEER, 'authenticated', () => db.query('select public.rpc_lock_column($1)', ['newpass'])), /Unlock your column first/);
+  const unlock = (pw: string) => as(ENGINEER, 'authenticated', () => one<{ r: string }>('select public.rpc_unlock_column($1, $2) as r', [engineerId, pw]));
+  assert.equal((await unlock('nope')).r, 'wrong');
+  for (let i = 0; i < 4; i++) await unlock('nope');
+  assert.equal((await unlock('s3cret!')).r, 'wait');
+  await db.query(`update public.column_lock_secrets set failed_at = now() - interval '6 minutes' where person_id = $1`, [engineerId]);
+  assert.equal((await unlock('s3cret!')).r, 'ok');
+  await as(ENGINEER, 'authenticated', () => db.query(`update public.projects set status = 'mine again' where id = $1`, [projectId]));
+
+  // lock again with the saved password (no password needed), then the leader edits and resets it
+  await as(ENGINEER, 'authenticated', () => db.query('select public.rpc_lock_column()'));
+  await assert.rejects(as(TWO, 'authenticated', () => db.query('select public.rpc_reset_column_lock($1)', [engineerId])), /Only the admin or the team leader/);
+  await as(ADMIN, 'authenticated', () => db.query('select public.rpc_set_leader($1)', [twoId]));
+  await as(TWO, 'authenticated', () => db.query(`update public.projects set status = 'leader edit' where id = $1`, [projectId]));
+  await as(TWO, 'authenticated', () => db.query('select public.rpc_reset_column_lock($1)', [engineerId]));
+  const after = await one<{ locked: boolean; has_password: boolean }>('select locked, has_password from public.column_locks where person_id = $1', [engineerId]);
+  assert.deepEqual(after, { locked: false, has_password: false });
+  assert.equal((await one<{ n: number }>('select count(*)::int as n from public.column_lock_secrets')).n, 0);
+  await as(ADMIN, 'authenticated', () => db.query('select public.rpc_set_leader(null)'));
 });
