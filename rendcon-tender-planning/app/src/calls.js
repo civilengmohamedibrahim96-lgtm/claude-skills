@@ -3,12 +3,13 @@
 // "On my way" or "Not now". No reply in RING_MS = a missed call that stays until "Got it".
 import { $, esc, icon, avatar, firstName, ago } from './lib/util.js';
 import { RING_MS } from './data/contract.js';
+import { widgetAlert, clearAlert, widgetOpen, pipSupported } from './widget.js';
 
 const RESULT_MS = 2 * 60000;        // the caller sees the answer for up to 2 minutes
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-export function createCalls({ dl, getS, toast, refresh }) {
+export function createCalls({ dl, getS, toast, refresh, openWidget }) {
   const S = () => getS();
   const me = () => S() && S().me;
   const userById = (id) => (S().users || []).find((u) => u.id === id);
@@ -16,7 +17,7 @@ export function createCalls({ dl, getS, toast, refresh }) {
   const calls = () => S().calls || [];
   const leader = () => (S().users || []).find((u) => u.leader) || null;
 
-  let pip = null;                    // Document Picture-in-Picture window (desktop widget)
+  let widgetKey = '';                // which call the floating window's banner is showing
   let ringTimer = null;              // re-sync when the newest ring times out
   let tickTimer = null;              // caller's "0:12" counter
   let audio = null;
@@ -59,7 +60,6 @@ export function createCalls({ dl, getS, toast, refresh }) {
   /* ---------- effects: shake, vibrate, sound, title, desktop notification ---------- */
   function startRingEffects(c) {
     document.body.classList.add('ringing');
-    if (pip) pip.document.body.classList.add('ringing');
     if (ringingId === c.id) return;
     ringingId = c.id;
     clearInterval(toneTimer);
@@ -73,7 +73,6 @@ export function createCalls({ dl, getS, toast, refresh }) {
   }
   function stopRingEffects() {
     document.body.classList.remove('ringing');
-    if (pip) pip.document.body.classList.remove('ringing');
     if (!ringingId) return;
     ringingId = null;
     clearInterval(toneTimer); toneTimer = null;
@@ -181,7 +180,7 @@ export function createCalls({ dl, getS, toast, refresh }) {
     });
     const inc = incoming(), mis = missed(), out = outgoing();
     const html = (inc ? `<div class="call-scrim"></div>${incomingHTML(inc)}` : '') + (mis.length && !inc ? missedHTML(mis) : '') + (out ? outgoingHTML(out) : '');
-    for (const doc of [document, pip && pip.document].filter(Boolean)) layer(doc).innerHTML = html;
+    layer(document).innerHTML = html;
     if (inc) startRingEffects(inc); else stopRingEffects();
     if (!inc) flashTitle(mis.length ? `(${mis.length}) Missed call` : '');
     mis.forEach((c) => {
@@ -196,13 +195,33 @@ export function createCalls({ dl, getS, toast, refresh }) {
     if (live.length) ringTimer = setTimeout(() => refresh(false), Math.max(500, Math.min(...live.map((c) => c.at + RING_MS - Date.now())) + 300));
     clearInterval(tickTimer);
     if (inc || (out && isLive(out))) tickTimer = setInterval(tick, 1000);
-    if (pip) renderWidget();
+    syncWidget(inc, mis);
     if ($('#callSheet') && $('#callSheet').classList.contains('show')) renderSheet();
+  }
+
+  /** Mirrors the ring / missed call as a banner in the floating projects window (widget.js), when it is open. */
+  function syncWidget(inc, mis) {
+    if (!widgetOpen()) { widgetKey = ''; return; }
+    if (inc) {
+      if (widgetKey === 'r' + inc.id) return;
+      widgetKey = 'r' + inc.id;
+      widgetAlert({ kind: 'ring', icon: 'phone', title: `${nameOf(inc.callerId)} is calling you`, body: 'to their desk',
+        action: 'On my way', onAction: () => answer(inc.id, 'accepted'), action2: 'Not now', onAction2: () => answer(inc.id, 'rejected') }, 0);
+    } else if (mis.length) {
+      const c = mis[0];
+      if (widgetKey === 'm' + c.id + mis.length) return;
+      widgetKey = 'm' + c.id + mis.length;
+      widgetAlert({ kind: 'missed', icon: 'phone-x', title: `Missed call from ${nameOf(c.callerId)}`, body: `At ${clock(c.at)}${mis.length > 1 ? ` · and ${mis.length - 1} more` : ''}`,
+        action: 'Got it', onAction: () => dl.ackCalls(null).catch(() => {}).then(() => refresh(true)), action2: userById(c.callerId) ? 'Call back' : '', onAction2: () => call(c.callerId) }, 0);
+    } else if (widgetKey) {
+      widgetKey = '';
+      clearAlert();
+    }
   }
 
   /** Moves the counters without redrawing (keeps keyboard focus on the buttons). */
   function tick() {
-    for (const doc of [document, pip && pip.document].filter(Boolean)) {
+    for (const doc of [document]) {
       const t = doc.querySelector('#callLayer [data-tick]');
       if (t) { const c = calls().find((x) => x.id === t.dataset.tick); if (c) { const s = Math.floor((Date.now() - c.at) / 1000); t.textContent = `${Math.floor(s / 60)}:${pad(s % 60)}`; } }
       const l = doc.querySelector('#callLayer .ci-left');
@@ -238,7 +257,7 @@ export function createCalls({ dl, getS, toast, refresh }) {
     if (d.callback || d.recall || d.call) return call(d.callback || d.recall || d.call);
     if (d.hangup) { await dl.cancelCall(d.hangup).catch(() => {}); dismissed.add(d.hangup); return refresh(true); }
     if (d.dismiss) { dismissed.add(d.dismiss); return sync(); }
-    if (d.widget) return openWidget();
+    if (d.widget) return openWidget && openWidget();
     if (d.demoring) { await dl.demoIncomingCall().catch((err) => toast(esc(err.message), 'x')); return refresh(true); }
   }
 
@@ -281,10 +300,10 @@ export function createCalls({ dl, getS, toast, refresh }) {
       <h3 class="cl-h">Recent calls</h3>
       ${recentHTML()}
       <div class="cl-widget">
-        <div><b>Desktop widget</b><small>${pipSupported()
-          ? 'A small window that stays on top of Excel, Outlook and everything else: the 4 most urgent projects and the call buttons. Calls ring there too. Nothing to install.'
-          : 'Needs Chrome or Edge on a computer. This browser cannot keep a window on top.'}</small></div>
-        <button class="btn sm dark" data-widget="1" ${pipSupported() ? '' : 'disabled'}>${icon('pip')}Open widget</button>
+        <div><b>Floating window</b><small>${pipSupported()
+          ? 'Your projects in a small window that stays on top of Excel, Outlook and everything else. Calls ring there too. Nothing to install.'
+          : 'Your projects in a small separate window. Calls ring there too.'}</small></div>
+        <button class="btn sm dark" data-widget="1">${icon('pip')}Open</button>
       </div>
       ${S().mode === 'mock' ? '<button class="btn sm ghost" data-demoring="1" style="margin-top:10px">Demo: someone calls me</button>' : ''}
     </div>`;
@@ -292,51 +311,5 @@ export function createCalls({ dl, getS, toast, refresh }) {
     sh.onclick = (e) => { if (!e.target.closest('[data-x]')) onClick(e); };
   }
 
-  /* ---------- desktop widget (Document Picture-in-Picture: always on top, Chrome/Edge 116+) ---------- */
-  /** The 4 most urgent open projects: overdue first, then the nearest submission date. */
-  function urgentHTML() {
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const list = (S().projects || []).filter((p) => p.due && !p.tags.includes('sub') && !p.tags.includes('pp'))
-      .map((p) => ({ p, d: Math.round((new Date(p.due + 'T00:00:00') - today) / 864e5) }))
-      .sort((a, b) => a.d - b.d).slice(0, 4);
-    if (!list.length) return '<p class="cl-empty">No open project has a submission date.</p>';
-    return `<div class="w-due">${list.map(({ p, d }) => `<a class="wd-row" href="#p/${esc(p.id)}" data-open="${esc(p.id)}"><span class="wd-d ${d < 0 ? 'late' : d <= 3 ? 'soon' : ''}">${d < 0 ? `${-d}d late` : d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : `${d} days`}</span><span class="wd-t"><b dir="auto">${esc(p.title)}</b><small>${p.columnId && userById(p.columnId) ? esc(firstName(userById(p.columnId).name)) : 'Not assigned yet'}</small></span></a>`).join('')}</div>`;
-  }
-  function renderWidget() {
-    if (!pip) return;
-    const body = $('#wBody', pip.document);
-    if (!body) return;
-    body.innerHTML = `<div class="w-head"><b>Redcon</b><small>${esc(firstName(me().name))}</small></div>
-      <h3 class="w-h">${icon('cal')}Most urgent</h3>${urgentHTML()}
-      <h3 class="w-h">${icon('phone')}Call</h3>${peopleList(true)}`;
-  }
-  async function openWidget() {
-    if (!pipSupported()) return toast('The desktop widget needs Chrome or Edge on a computer', 'x', 5000);
-    if (pip) { try { pip.focus(); } catch (_) { /* ignore */ } return; }
-    try {
-      pip = await window.documentPictureInPicture.requestWindow({ width: 320, height: 460 });
-    } catch (err) {
-      pip = null;
-      return toast(esc(err.message || 'Could not open the widget'), 'x', 5000);
-    }
-    const d = pip.document;
-    d.title = 'Redcon';
-    document.head.querySelectorAll('link[rel="stylesheet"],style').forEach((n) => d.head.appendChild(n.cloneNode(true)));
-    const sprite = document.querySelector('body > svg');
-    if (sprite) d.body.appendChild(sprite.cloneNode(true));
-    d.body.classList.add('widget');
-    const main = d.createElement('div');
-    main.id = 'wBody';
-    d.body.appendChild(main);
-    main.addEventListener('click', (e) => {
-      const o = e.target.closest('[data-open]');
-      if (o) { e.preventDefault(); location.hash = '#p/' + o.dataset.open; try { window.focus(); } catch (_) { /* ignore */ } return; }
-      onClick(e);
-    });
-    pip.addEventListener('pagehide', () => { pip = null; });
-    renderWidget();
-    sync();
-  }
-
-  return { sync, call, renderSheet, openWidget, pipSupported };
+  return { sync, call, renderSheet };
 }

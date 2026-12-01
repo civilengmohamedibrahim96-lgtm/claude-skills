@@ -183,6 +183,28 @@ try {
     await page.waitForSelector('.col .card');
   });
 
+  await step('floating window: boxes for active tenders, click opens the project, live repaint', async () => {
+    await page.click('#widgetBtn');
+    await page.waitForFunction(() => window.documentPictureInPicture && documentPictureInPicture.window && documentPictureInPicture.window.document.querySelectorAll('.box').length > 0);
+    const pip = () => page.evaluate(() => [...documentPictureInPicture.window.document.querySelectorAll('.box')].map((b) => b.dataset.id));
+    const active = await page.evaluate(() => document.querySelectorAll('.col-list .card').length);
+    // The demo user has no column of their own, so the widget is in leader mode: the 4 most urgent first.
+    check((await pip()).length === Math.min(4, active), `leader widget shows ${(await pip()).length} boxes, expected ${Math.min(4, active)}`);
+    await page.evaluate(() => documentPictureInPicture.window.document.querySelector('[data-scope="all"]').click());
+    const ids = await pip();
+    check(ids.length === active, `widget "All" shows ${ids.length} boxes, board has ${active} active cards`);
+    await page.evaluate((id) => documentPictureInPicture.window.document.querySelector(`.box[data-id="${id}"]`).click(), ids[0]);
+    await page.waitForSelector('#page.show');
+    check((await page.evaluate(() => location.hash)) === '#p/' + ids[0], 'click did not open the project');
+    await page.keyboard.press('Escape');
+    await page.locator(`.card[data-id="${ids[0]}"] [data-submit]`).click();
+    await page.waitForFunction((n) => documentPictureInPicture.window.document.querySelectorAll('.box').length === n, ids.length - 1);
+    await page.evaluate((id) => document.querySelector(`.card[data-id="${id}"] [data-submit]`).click(), ids[0]);
+    await page.waitForFunction((n) => documentPictureInPicture.window.document.querySelectorAll('.box').length === n, ids.length);
+    await page.evaluate(() => documentPictureInPicture.window.close());
+    await page.waitForFunction(() => document.querySelector('#widgetBtn').getAttribute('aria-pressed') === 'false');
+  });
+
   await step('reload keeps the changes', async () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.card');

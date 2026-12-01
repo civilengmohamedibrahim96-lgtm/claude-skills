@@ -856,7 +856,7 @@ body{background:#E7E7E3}
   2%,10%,18%{transform:translate3d(-7px,0,0) rotate(-.4deg)}
   6%,14%,22%{transform:translate3d(7px,0,0) rotate(.4deg)}
 }
-body.ringing .appbar,body.ringing .toolbar,body.ringing .board,body.ringing #wBody{animation:callShake 1.6s var(--ease) infinite}
+body.ringing .appbar,body.ringing .toolbar,body.ringing .board{animation:callShake 1.6s var(--ease) infinite}
 @keyframes ciPulse{0%{box-shadow:0 0 0 0 rgba(238,106,31,.55),0 0 0 0 rgba(238,106,31,.35)}100%{box-shadow:0 0 0 26px rgba(238,106,31,0),0 0 0 52px rgba(238,106,31,0)}}
 @keyframes ciIn{from{opacity:0;transform:translate(-50%,-46%) scale(.94)}to{opacity:1;transform:translate(-50%,-50%)}}
 @keyframes ciWiggle{0%,30%,100%{transform:none}5%,15%,25%{transform:rotate(-3deg)}10%,20%{transform:rotate(3deg)}}
@@ -930,33 +930,6 @@ body.ringing .appbar,body.ringing .toolbar,body.ringing .board,body.ringing #wBo
 .cl-widget small{color:var(--muted);font-size:12px;line-height:1.45}
 .call-btn svg.i{color:var(--ok)}
 
-/* desktop widget window (Document Picture-in-Picture) */
-body.widget{overflow:auto;background:var(--surface-2);display:block}
-body.widget.ringing{background:#3A140A}
-#wBody{padding:10px 10px 14px}
-.w-head{display:flex;align-items:baseline;gap:8px;padding:2px 2px 8px}
-.w-head b{font-size:15px}
-.w-head small{color:var(--muted)}
-.w-h{display:flex;align-items:center;gap:6px;margin:10px 2px 6px;font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-.w-h svg.i{width:13px;height:13px}
-body.widget .cl-row{padding:6px 8px}
-body.widget .cl-row .btn{height:30px}
-.w-due{display:flex;flex-direction:column;gap:4px}
-.wd-row{display:flex;align-items:center;gap:8px;font-size:12.5px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
-.wd-row{color:inherit;text-decoration:none}
-.wd-row:hover{border-color:var(--line-2)}
-.wd-t{flex:1;min-width:0;display:flex;flex-direction:column}
-.wd-t b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wd-t small{color:var(--muted);font-size:11.5px}
-.wd-d{flex:none;min-width:62px;text-align:center;font:600 11px var(--mono);padding:2px 6px;border-radius:999px;background:var(--surface-3)}
-.wd-d.soon{background:var(--accent-soft);color:var(--accent-2)}
-.wd-d.late{background:#F7DEDA;color:var(--danger)}
-body.widget .call-in{width:calc(100vw - 20px);padding:18px 14px 14px}
-body.widget .call-in h2{font-size:19px}
-body.widget .avatar.xl{width:60px;height:60px;font-size:22px}
-body.widget .call-missed{top:8px;width:calc(100vw - 16px);flex-wrap:wrap;padding:10px}
-body.widget .cm-acts{width:100%;justify-content:flex-end}
-body.widget .call-out{left:8px;right:8px;bottom:8px;min-width:0}
 @media (max-width:860px){
   .call-missed{top:62px;flex-wrap:wrap}
   .cm-acts{width:100%;justify-content:flex-end}
@@ -964,5 +937,8 @@ body.widget .call-out{left:8px;right:8px;bottom:8px;min-width:0}
 }
 /* reduced motion: no shaking, the call card and red banner still show */
 @media (prefers-reduced-motion:reduce){
-  body.ringing .appbar,body.ringing .toolbar,body.ringing .board,body.ringing #wBody{animation:none}
+  body.ringing .appbar,body.ringing .toolbar,body.ringing .board{animation:none}
 }
+/* ---------- Floating projects window button ---------- */
+#widgetBtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-2)}
+@media (max-width:860px),(hover:none){#widgetBtn{display:none}}
