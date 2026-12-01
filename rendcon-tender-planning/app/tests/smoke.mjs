@@ -122,6 +122,7 @@ try {
   });
 
   await step('team: add engineer, appears last, move up before Omar', async () => {
+    await page.click('#moreBtn');
     await page.click('#teamBtn');
     await page.waitForSelector('#teamSheet.show');
     await page.fill('#tName', 'Eng. Test Person');
@@ -149,6 +150,7 @@ try {
   });
 
   await step('email intake: sync, review item, create project from it', async () => {
+    await page.click('#moreBtn');
     await page.click('#syncBtn');
     await page.waitForSelector('.toast:has-text("Email sync")');
     await page.click('#mailBtn');
@@ -159,6 +161,26 @@ try {
       return !!col && [...col.querySelectorAll('.card h3')].some((h) => h.textContent.includes('تطوير ميدان المحطة'));
     });
     await page.click('#mailSheet [data-x]');
+  });
+
+  await step('views: kanban drag to Postponed, gantt bars, whiteboard columns, back to board', async () => {
+    await page.click('[data-view="kanban"]');
+    await page.waitForSelector('.kcol[data-stage="pp"]');
+    check((await page.locator('.kcol').count()) === 5, 'expected 5 kanban columns');
+    const card = page.locator('.kcol[data-stage="study"] .kcard').first();
+    const title = (await card.locator('b').textContent()).trim();
+    await card.dragTo(page.locator('.kcol[data-stage="pp"] .klist'));
+    await page.waitForFunction((t) => [...document.querySelectorAll('.kcol[data-stage="pp"] .kcard b')].some((b) => b.textContent.trim() === t), title);
+    await page.click('[data-view="gantt"]');
+    await page.waitForSelector('.g-bar');
+    await page.locator('.g-bar').first().click();
+    await page.waitForSelector('#page.show');
+    await page.click('#pClose');
+    await page.click('[data-view="wall"]');
+    await page.waitForSelector('.wall .wcol');
+    check((await page.locator('.wname', { hasText: 'Sara Mostafa' }).count()) === 1, 'Sara column missing on whiteboard');
+    await page.click('[data-view="board"]');
+    await page.waitForSelector('.col .card');
   });
 
   await step('reload keeps the changes', async () => {
