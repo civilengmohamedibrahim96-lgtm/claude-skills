@@ -57,15 +57,15 @@
     <button type="button" class="vtab" data-view="wall" aria-pressed="false">Whiteboard</button>
   </nav>
   <div class="grow"></div>
-  <button class="icon-btn" id="remBtn" title="Reminders" aria-label="Reminders"><svg class="i"><use href="#i-bell"/></svg><span class="count" id="remCount">0</span></button>
+  <button class="icon-btn" id="remBtn" title="Reminders" aria-label="Reminders"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="count" id="remCount">0</span></button>
   <div class="more-wrap">
-    <button class="icon-btn" id="moreBtn" title="Email, folders, assets and team" aria-label="More" aria-expanded="false" aria-controls="morePop"><svg class="i"><use href="#i-grid"/></svg><span class="mdot" id="moreDot" hidden></span></button>
+    <button class="icon-btn" id="moreBtn" title="Email, folders, assets and team" aria-label="More" aria-expanded="false" aria-controls="morePop"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span class="mdot" id="moreDot" hidden></span></button>
     <div class="more-pop" id="morePop" role="menu" hidden>
-      <button class="mi sync-btn" id="syncBtn" role="menuitem"><svg class="i"><use href="#i-sync"/></svg><span>Sync email now<small class="sync-meta" id="syncMeta"></small></span></button>
-      <button class="mi" id="mailBtn" role="menuitem"><svg class="i"><use href="#i-mail"/></svg><span>Email inbox<small id="mailSub"></small></span><i class="dot" id="mailDot"></i></button>
-      <button class="mi" id="driveBtn" role="menuitem"><svg class="i" viewBox="0 0 32 20"><use href="#i-onedrive"/></svg><span>Tenders folder<small id="driveSub"></small></span><i class="dot" id="driveDot"></i></button>
-      <button class="mi" id="assetsBtn" role="menuitem"><svg class="i"><use href="#i-folder"/></svg><span>Assets<small>Templates on Google Drive</small></span></button>
-      <button class="mi" id="teamBtn" role="menuitem"><svg class="i"><use href="#i-users"/></svg><span>Team<small>People and access</small></span></button>
+      <button class="mi sync-btn" id="syncBtn" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-sync"/></svg><span>Sync email now<small class="sync-meta" id="syncMeta"></small></span></button>
+      <button class="mi" id="mailBtn" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-mail"/></svg><span>Email inbox<small id="mailSub"></small></span><i class="dot" id="mailDot"></i></button>
+      <button class="mi" id="driveBtn" role="menuitem"><svg class="i" viewBox="0 0 32 20" aria-hidden="true"><use href="#i-onedrive"/></svg><span>Tenders folder<small id="driveSub"></small></span><i class="dot" id="driveDot"></i></button>
+      <button class="mi" id="assetsBtn" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span>Assets<small>Templates on Google Drive</small></span></button>
+      <button class="mi" id="teamBtn" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span>Team<small>People and access</small></span></button>
     </div>
   </div>
   <button class="me-btn" id="meBtn" aria-label="Your profile"></button>
