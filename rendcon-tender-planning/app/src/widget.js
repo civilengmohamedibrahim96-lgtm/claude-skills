@@ -32,7 +32,6 @@ let chatApi = null;      // { send(thread, text) → Promise<boolean>, read(thre
 let chatOpen = false;    // the chat panel
 let chatThread = null;   // open conversation: 'all' | person id | null = the list
 let opening = false;
-let onPinChange = () => {};
 let showAll = false;     // false = the role's default scope (mine / most urgent)
 try { showAll = localStorage.getItem(SCOPE_KEY) === 'all'; } catch (_) { showAll = false; }
 
@@ -44,10 +43,8 @@ export const widgetMode = () => (read(MODE_KEY) === 'behind' || !pipSupported() 
 let onModeChange = () => {};
 export function onWidgetMode(fn) { onModeChange = fn; }
 
-/** Pinned = the window comes back by itself at the first click after the Redcon tab opens. */
-export const widgetPinned = () => read(PIN_KEY) === '1';
-export function setWidgetPinned(on) { store(PIN_KEY, on ? '1' : null); render(); onPinChange(on); }
-export function onWidgetPin(fn) { onPinChange = fn; }
+/** The window opens only when the person clicks its button. Removes the old auto-open (pin) setting. */
+export function clearWidgetPin() { store(PIN_KEY, null); }
 
 function place() {
   let p = null;
@@ -86,10 +83,6 @@ svg.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .wbar b{font-weight:600;font-size:12.5px;letter-spacing:.01em}
 .wbar .n{font-size:11px;color:#A9A9A4}
 .wbar .grow{flex:1}
-.wpin{border:0;background:transparent;color:#A9A9A4;width:26px;height:24px;border-radius:6px;display:grid;place-items:center}
-.wpin:hover{background:#2A2A29;color:#F2F2EF}
-.wpin[aria-pressed=true]{color:var(--accent)}
-.wpin[aria-pressed=true] svg.i{fill:currentColor}
 .wmode{border:1px solid #3A3A38;background:transparent;color:#C9C9C4;height:24px;border-radius:6px;padding:0 7px;font-size:11px;font-weight:500;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .wmode:hover{background:#2A2A29;color:#F2F2EF}
 .wmode svg.i{width:13px;height:13px}
@@ -228,8 +221,7 @@ function render() {
   const chatUI = chatApi && chat ? `<button type="button" class="chatb" data-chatmenu aria-expanded="${chatOpen}" title="${chat.unread ? `${chat.unread} unread message${chat.unread > 1 ? 's' : ''}` : 'Team chat'}" aria-label="Team chat${chat.unread ? `, ${chat.unread} unread` : ''}">${icon('msg')}${chat.unread ? `<span class="bdg">${chat.unread > 99 ? '99+' : chat.unread}</span>` : ''}</button>` : '';
   bar.innerHTML = `<b>Tenders</b><span class="n">${count}</span><span class="grow"></span>${callUI}${chatUI}
     <div class="seg" role="group" aria-label="Show"><button type="button" data-scope="def" aria-pressed="${!showAll}">${scopeLabel}</button><button type="button" data-scope="all" aria-pressed="${showAll}">All</button></div>
-    ${pipSupported() ? `<button type="button" class="wmode" data-wmode title="${widgetMode() === 'top' ? 'Always on top of other apps. Click to let other apps cover it' : 'Other apps can cover this window. Click to keep it always on top'}" aria-label="${widgetMode() === 'top' ? 'Switch to behind other apps' : 'Switch to always on top'}">${icon('layers')}${widgetMode() === 'top' ? 'On top' : 'Behind'}</button>` : ''}
-    <button type="button" class="wpin" data-wpin aria-pressed="${widgetPinned()}" title="${widgetPinned() ? 'Pinned: opens again at your first click in Redcon. Click to unpin' : 'Pin: open this window again automatically'}" aria-label="${widgetPinned() ? 'Unpin floating window' : 'Pin floating window'}">${icon('pin')}</button>`;
+    ${pipSupported() ? `<button type="button" class="wmode" data-wmode title="${widgetMode() === 'top' ? 'Always on top of other apps. Click to let other apps cover it' : 'Other apps can cover this window. Click to keep it always on top'}" aria-label="${widgetMode() === 'top' ? 'Switch to behind other apps' : 'Switch to always on top'}">${icon('layers')}${widgetMode() === 'top' ? 'On top' : 'Behind'}</button>` : ''}`;
   const al = d.getElementById('walert');
   al.hidden = !alertData;
   al.className = 'walert' + (alertData && alertData.kind ? ' ' + alertData.kind : '');
@@ -335,7 +327,6 @@ function bind(d) {
       return;
     }
     if (e.target.closest('[data-wmode]')) { switchMode(); return; }
-    if (e.target.closest('[data-wpin]')) { setWidgetPinned(!widgetPinned()); return; }
     if (e.target.closest('[data-alert-act]')) { const a = alertData; clearAlert(); if (a && a.onAction) a.onAction(); return; }
     if (e.target.closest('[data-alert-act2]')) { const a = alertData; clearAlert(); if (a && a.onAction2) a.onAction2(); return; }
     if (e.target.closest('[data-alert-x]')) clearAlert();
