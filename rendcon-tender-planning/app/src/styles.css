@@ -839,3 +839,7 @@ body{background:#E7E7E3}
 @media (max-width:860px){.wall{padding:18px 14px 28px;border-width:7px}.wall-cols{grid-auto-columns:minmax(200px,80vw)}.gantt{--lab:170px;--day:22px}}
 /* Respect the OS "reduce motion" setting: no entrance, hover-lift or looping animations. */
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* ---------- Floating projects window button ---------- */
+#widgetBtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-2)}
+@media (max-width:860px),(hover:none){#widgetBtn{display:none}}
