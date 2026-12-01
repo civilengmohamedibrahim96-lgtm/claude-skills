@@ -214,7 +214,8 @@ try {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.card');
     check(!(await page.evaluate(() => !!documentPictureInPicture.window)), 'window opened without a click');
-    await page.mouse.click(700, 500);
+    // any click arms it; click an empty spot in the header so no card opens underneath
+    await page.click('.appbar .brand');
     await page.waitForFunction(() => documentPictureInPicture.window && documentPictureInPicture.window.document.querySelectorAll('.box').length > 0);
     check(!!(await page.evaluate(() => localStorage.getItem('rendcon-widget-place-v1'))), 'window size not remembered');
     await page.evaluate(() => documentPictureInPicture.window.document.querySelector('[data-wpin]').click());
