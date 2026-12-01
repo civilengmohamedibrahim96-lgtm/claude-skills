@@ -205,22 +205,21 @@ try {
     await page.waitForFunction(() => document.querySelector('#widgetBtn').getAttribute('aria-pressed') === 'false');
   });
 
-  await step('floating window: pin brings it back at the first click after reload, size remembered', async () => {
-    await page.click('#widgetBtn');
-    await page.waitForFunction(() => documentPictureInPicture.window && documentPictureInPicture.window.document.querySelector('[data-wpin]'));
-    await page.evaluate(() => documentPictureInPicture.window.document.querySelector('[data-wpin]').click());
-    check(await page.evaluate(() => documentPictureInPicture.window.document.querySelector('[data-wpin]').getAttribute('aria-pressed')) === 'true', 'pin button not pressed');
-    await page.evaluate(() => documentPictureInPicture.window.close());
+  await step('floating window: never opens by itself, only from its button; size remembered', async () => {
+    // Someone who pinned it before this change must not get it back automatically.
+    await page.evaluate(() => localStorage.setItem('rendcon-widget-pin-v1', '1'));
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.card');
-    check(!(await page.evaluate(() => !!documentPictureInPicture.window)), 'window opened without a click');
-    // any click arms it; click an empty spot in the header so no card opens underneath
     await page.click('.appbar .brand');
+    await page.keyboard.press('Shift');
+    await page.waitForTimeout(500);
+    check(!(await page.evaluate(() => !!documentPictureInPicture.window)), 'window opened without the button');
+    check((await page.evaluate(() => localStorage.getItem('rendcon-widget-pin-v1'))) === null, 'old auto-open setting not cleared');
+    await page.click('#widgetBtn');
     await page.waitForFunction(() => documentPictureInPicture.window && documentPictureInPicture.window.document.querySelectorAll('.box').length > 0);
-    check(!!(await page.evaluate(() => localStorage.getItem('rendcon-widget-place-v1'))), 'window size not remembered');
-    await page.evaluate(() => documentPictureInPicture.window.document.querySelector('[data-wpin]').click());
+    check(!(await page.evaluate(() => !!documentPictureInPicture.window.document.querySelector('[data-wpin]'))), 'pin button still shown');
     await page.evaluate(() => documentPictureInPicture.window.close());
-    check((await page.evaluate(() => localStorage.getItem('rendcon-widget-pin-v1'))) === null, 'unpin did not stick');
+    check(!!(await page.evaluate(() => localStorage.getItem('rendcon-widget-place-v1'))), 'window size not remembered');
   });
 
   await step('floating window: switch to behind other apps opens a normal window, and back on top', async () => {
