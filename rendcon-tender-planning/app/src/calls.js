@@ -166,7 +166,7 @@ export function createCalls({ dl, getS, toast, refresh, openWidget, repaint = ()
         ${more ? `<small>${list.slice(1, 4).map((c) => `${esc(firstName(nameOf(c.callerId)))} ${esc(clock(c.at))}`).join(' · ')}</small>` : ''}</div>
       <div class="cm-acts">
         ${userById(first.callerId) ? `<button class="btn sm" data-callback="${esc(first.callerId)}">${icon('phone')}Call back</button>` : ''}
-        <button class="btn sm dark" data-ack="1">Got it</button>
+        <button class="btn sm dark" data-ack="all">Got it</button>
       </div>
     </div>`;
   }
@@ -224,8 +224,29 @@ export function createCalls({ dl, getS, toast, refresh, openWidget, repaint = ()
     if (live.length) ringTimer = setTimeout(() => refresh(false), Math.max(500, Math.min(...live.map((c) => c.at + RING_MS - Date.now())) + 300));
     clearInterval(tickTimer);
     if (inc || (out && isLive(out))) tickTimer = setInterval(tick, 1000);
+    paintCallButton(mis);
     syncWidget(inc, mis);
     if ($('#callSheet') && $('#callSheet').classList.contains('show')) renderSheet();
+  }
+
+  /** The phone button in the top bar turns red with a count while there are missed calls, until "Got it". */
+  function paintCallButton(mis) {
+    const b = $('#callBtn');
+    if (!b) return;
+    const n = mis.length;
+    b.classList.toggle('has-missed', n > 0);
+    b.innerHTML = `${icon(n ? 'phone-x' : 'phone')}<span class="count miss" ${n ? '' : 'data-zero'}>${n || ''}</span>`;
+    b.title = n ? `${n} missed call${n > 1 ? 's' : ''}: click to see who called` : 'Call someone to your desk';
+    b.setAttribute('aria-label', n ? `Calls, ${n} missed` : 'Call someone');
+  }
+  /** Missed calls for the floating window's phone menu. */
+  function widgetMissed() {
+    if (!S() || !me()) return [];
+    return missed().map((c) => ({ id: c.id, callerId: c.callerId, name: nameOf(c.callerId), time: clock(c.at), canCall: !!userById(c.callerId) }));
+  }
+  async function ack(id) {
+    await dl.ackCalls(id || null).catch(() => {});
+    return refresh(true);
   }
 
   /** Mirrors the ring / missed call as a banner in the floating projects window (widget.js), when it is open. */
@@ -282,7 +303,7 @@ export function createCalls({ dl, getS, toast, refresh, openWidget, repaint = ()
     if (!b) return;
     const d = b.dataset;
     if (d.answer) return answer(d.cid, d.answer);
-    if (d.ack) { await dl.ackCalls(null).catch(() => {}); return refresh(true); }
+    if (d.ack) return ack(d.ack === 'all' ? null : d.ack);
     if (d.callback || d.recall || d.call) return call(d.callback || d.recall || d.call);
     if (d.hangup) { await dl.cancelCall(d.hangup).catch(() => {}); dismissed.add(d.hangup); return refresh(true); }
     if (d.dismiss) { dismissed.add(d.dismiss); return sync(); }
@@ -318,6 +339,14 @@ export function createCalls({ dl, getS, toast, refresh, openWidget, repaint = ()
         <span class="pill ${cls}">${esc(label)}</span><small>${esc(ago(c.at))}</small></div>`;
     }).join('')}</div>`;
   }
+  /** Missed calls at the top of the Call sheet, each with Call back and Got it. */
+  function missedSheetHTML() {
+    const list = missed();
+    if (!list.length) return '';
+    return `<div class="cl-missed"><div class="clm-h">${icon('phone-x')}<b>Missed calls (${list.length})</b>${list.length > 1 ? '<button class="btn sm ghost" data-ack="all">Clear all</button>' : ''}</div>
+      ${list.map((c) => `<div class="clm-row">${avatar(userById(c.callerId), 'sm')}<span class="clm-n"><b dir="auto">${esc(nameOf(c.callerId))}</b><small>${esc(clock(c.at))} · ${esc(ago(c.at))}</small></span>
+        ${userById(c.callerId) ? `<button class="btn sm" data-callback="${esc(c.callerId)}">${icon('phone')}Call back</button>` : ''}<button class="btn sm dark" data-ack="${esc(c.id)}">Got it</button></div>`).join('')}</div>`;
+  }
   const pipSupported = () => typeof window !== 'undefined' && 'documentPictureInPicture' in window;
   function renderSheet() {
     const sh = $('#callSheet');
@@ -327,6 +356,7 @@ export function createCalls({ dl, getS, toast, refresh, openWidget, repaint = ()
     <div class="sheet-body">
       <p class="cl-hint">Their screen shakes and shows your name. They answer <b>On my way</b> or <b>Not now</b>. No answer in 45 seconds is a missed call they must dismiss.</p>
       <p class="cl-hint">Tap ☆ to pin someone. Pinned people sit next to the phone icon at the top, and in the floating window, for one-tap calling.</p>
+      ${missedSheetHTML()}
       ${ld && ld.id !== m.id ? `<button class="cl-leader" data-call="${esc(ld.id)}">${avatar(ld)}<span><small>${icon('crown')}Team leader</small><b dir="auto">Call ${esc(ld.name)}</b></span>${icon('phone')}</button>` : ''}
       ${peopleList(false, ld && ld.id !== m.id ? ld.id : null)}
       <h3 class="cl-h">Recent calls</h3>
@@ -343,6 +373,6 @@ export function createCalls({ dl, getS, toast, refresh, openWidget, repaint = ()
     sh.onclick = (e) => { if (!e.target.closest('[data-x]')) onClick(e); };
   }
 
-  setWidgetCalls(call, togglePin);
-  return { sync, call, renderSheet, widgetPeople, pinBarHTML, onClick };
+  setWidgetCalls(call, togglePin, ack);
+  return { sync, call, renderSheet, widgetPeople, widgetMissed, missedCount: () => (S() && me() ? missed().length : 0), pinBarHTML, onClick };
 }

@@ -8,10 +8,12 @@ import {
 import { KIND_LABELS, REVIEW_REASON_LABELS, OUTCOME_LABELS } from './data/contract.js';
 import { enablePush, pushSupported } from './push.js';
 import { createCalls } from './calls.js';
+import { createChat } from './chat.js';
 import { openWidget, paintWidget, widgetAlert, widgetOpen, widgetPinned, onWidgetPin, widgetMode, onWidgetMode } from './widget.js';
 
 let dl = null;
 let calls = null;                   // calls + desktop widget (calls.js)
+let chat = null;                    // team chat (chat.js)
 let S = null;                       // BoardState
 let bound = false;
 let cur = null;                     // open project id
@@ -120,6 +122,7 @@ async function refresh(force = false) {
   derive();
   renderBoard();
   if (calls) calls.sync();
+  if (chat) chat.sync();
   if (!force && (isEditing($('#page')) || isEditing($('#assetsPage')) || isEditing(openSheetEl()))) { pendingRepaint = true; return; }
   pendingRepaint = false;
   repaintOverlays();
@@ -538,7 +541,7 @@ function widgetModel() {
       unread: (p.mailLog || []).some((e) => e.at > (p.mailSeen || 0)),
     };
   });
-  return { items, role: widgetRole(myCol), people: calls ? calls.widgetPeople() : [] };
+  return { items, role: widgetRole(myCol), people: calls ? calls.widgetPeople() : [], missed: calls ? calls.widgetMissed() : [], chat: chat ? chat.widgetModel() : null };
 }
 /** Leaders (and anyone with no column of their own) watch everyone's most urgent tenders; engineers watch their own. */
 const widgetRole = (myCol) => (S.me && (S.me.leader || !myCol) ? 'leader' : 'engineer');
@@ -944,6 +947,8 @@ function flash(id) {
 /* ---------------- project page ---------------- */
 function openProject(id) { location.hash = '#p/' + id; }
 function route() {
+  const ch = location.hash.match(/^#chat(?:\/([\w-]+))?$/);
+  if (ch) { history.replaceState('', document.title, location.pathname + location.search); chat.open(ch[1] || null); return; }
   if (location.hash === '#calls') { history.replaceState('', document.title, location.pathname + location.search); sheet('callSheet'); return; }
   const m = location.hash.match(/^#p\/([\w-]+)/);
   assetsOpen = location.hash === '#assets';
@@ -1461,6 +1466,7 @@ function sheet(id) {
   if (id === 'remSheet') renderRemSheet();
   if (id === 'teamSheet') renderTeamSheet();
   if (id === 'callSheet') calls.renderSheet();
+  if (id === 'chatSheet') chat.render();
   $('#scrim').classList.toggle('show', !!id || !!cur || assetsOpen);
 }
 
@@ -1899,6 +1905,7 @@ function bindStatic() {
   $('#mailBtn').onclick = () => sheet('mailSheet');
   $('#remBtn').onclick = () => sheet('remSheet');
   $('#callBtn').onclick = () => sheet('callSheet');
+  $('#chatBtn').onclick = () => sheet('chatSheet');
   $('#pinBar').onclick = (e) => calls.onClick(e);
     $('#widgetBtn').onclick = () => toggleWidget();
   onWidgetMode((mode, kind) => {
@@ -1938,6 +1945,10 @@ function bindStatic() {
 export async function startApp(layer) {
   dl = layer;
   calls = calls || createCalls({ dl: layer, getS: () => S, toast, refresh, openWidget: () => toggleWidget(), repaint: () => renderBoard() });
+  if (!chat) {
+    chat = createChat({ dl: layer, getS: () => S, toast, enablePushUI, pushSupported });
+    chat.bind({ show: () => sheet('chatSheet'), callPerson: (id) => calls.call(id) });
+  }
   S = await dl.loadBoard();
   derive();
   if (!S.me) return false;
@@ -1960,6 +1971,7 @@ export async function startApp(layer) {
   }
   renderBoard();
   calls.sync();
+  chat.sync();
   route();
   armPinnedWidget();
   return true;
