@@ -129,9 +129,21 @@ function repaintOverlays() {
 }
 
 /** Reloads S and repaints. Unforced (other people's changes) waits while a field is being typed in. */
+/** Join requests are not pushed live, so admins re-check them now and then and get told when a new one arrives. */
+let seenRequests = null;
+function noteAccessRequests() {
+  if (!isAdmin()) return;
+  const ids = (S.accessRequests || []).map((r) => r.id);
+  if (seenRequests) {
+    const fresh = (S.accessRequests || []).filter((r) => !seenRequests.has(r.id));
+    if (fresh.length) notify(fresh.length === 1 ? 'New request to join' : `${fresh.length} new requests to join`, `${fresh.map((r) => r.email).join(', ')} ${fresh.length === 1 ? 'is' : 'are'} waiting. Open the menu (four squares) > Team to let them in.`);
+  }
+  seenRequests = new Set(ids);
+}
 async function refresh(force = false) {
   S = await dl.loadBoard();
   derive();
+  noteAccessRequests();
   renderBoard();
   if (calls) calls.sync();
   if (chat) chat.sync();
@@ -334,7 +346,10 @@ function renderHeader() {
   $('#mailBtn').classList.toggle('on', !!S.mail.address);
   const rv = (S.mail.reviews || []).length;
   $('#mailSub').textContent = rv ? `${rv} email${rv === 1 ? '' : 's'} need review` : (S.mail.address || 'Not set up');
-  $('#moreDot').hidden = !rv;
+  const ar = isAdmin() ? (S.accessRequests || []).length : 0;
+  $('#moreDot').hidden = !rv && !ar;
+  const ts = $('#teamBtn small');
+  if (ts) ts.innerHTML = ar ? `<b class="ar-wait">${ar} waiting to join</b>` : 'People and access';
   const uc = upcomingCount();
   $('#remCount').textContent = uc;
   $('#remCount').toggleAttribute('data-zero', !uc);
@@ -1117,7 +1132,7 @@ function renderPage() {
         <h4>Details</h4>
         <div class="field"><label for="pCol">Assigned to</label><select class="in" id="pCol"><option value="">Unassigned</option>${S.columns.filter((c) => colUser(c)).map((c) => `<option value="${c.id}" ${c.id === p.columnId ? 'selected' : ''} ${c.id !== p.columnId && !canEditCol(c.id) ? 'disabled' : ''}>${esc(colName(c.id))}${colLocked(c.id) ? ' (locked)' : ''}</option>`).join('')}</select></div>
         <div class="field"><label for="pStatus">Status</label><input class="in" id="pStatus" value="${esc(p.status)}" dir="auto" placeholder="Write the current status…" list="statusList"></div>
-        <datalist id="statusList"><option>Reviewing documents</option><option>Site visit scheduled</option><option>Queries sent to client</option><option>Pricing in progress</option><option>Waiting supplier quotes</option><option>Ready for submission</option><option>Submitted</option></datalist>
+        <datalist id="statusList"><option>Reviewing documents</option><option>Site visit scheduled</option><option>Queries sent to client</option><option>Working on P6 schedule</option><option>Working on Narrative &amp; Methodology</option><option>Pricing in progress</option><option>Waiting supplier quotes</option><option>Ready for submission</option><option>Submitted</option></datalist>
         <div class="field due-field"><label for="pDue">Submission date</label><div style="display:flex;gap:8px;align-items:center"><input class="in" type="date" id="pDue" value="${p.due || ''}"><span class="c-rel" style="${dueStyle}">${dinfo.rel}</span></div>
           ${(p.dueHistory || []).length ? `<div class="due-hist">${p.dueHistory.slice(0, 3).map((h) => `<div>${icon(h.by === 'email' ? 'mail' : 'user')}${h.from ? fmtDate(h.from) + ' → ' : ''}<b style="color:var(--ink-2)">${fmtDate(h.to)}</b> · ${h.by === 'email' ? 'from email' : esc(h.by)} · ${ago(h.at)}</div>`).join('')}</div>` : '<div class="due-hist">Updates automatically when an email gives a new date. You can change it here at any time.</div>'}</div>
         <div class="field"><label for="pTender">Tender team</label><div style="display:flex;gap:8px;align-items:center"><select class="in" id="pTender">${tenderOptions(p.tender)}</select>${typeBadge(projType(p))}</div></div>
@@ -1591,7 +1606,7 @@ function sheet(id) {
   $$('.sheet').forEach((s) => s.classList.toggle('show', s.id === id));
   if (id === 'mailSheet') renderMailSheet();
   if (id === 'remSheet') renderRemSheet();
-  if (id === 'teamSheet') renderTeamSheet();
+  if (id === 'teamSheet') { renderTeamSheet(); if (S && S.mode === 'supabase') refresh(true).catch(() => {}); }
   if (id === 'callSheet') calls.renderSheet();
   if (id === 'chatSheet') chat.render();
   $('#scrim').classList.toggle('show', !!id || !!cur || assetsOpen);
@@ -2079,6 +2094,7 @@ export async function startApp(layer) {
   S = await dl.loadBoard();
   derive();
   if (!S.me) return false;
+  noteAccessRequests();
   if (!bound) {
     bound = true;
     bindStatic();
@@ -2091,6 +2107,9 @@ export async function startApp(layer) {
       scheduleRefresh();
     });
     setInterval(() => { if (S) updateSyncMeta(); }, 30000);
+    // New join requests are not sent live; admins re-check every 2 minutes and when they come back to the tab.
+    setInterval(() => { if (S && isAdmin() && S.mode === 'supabase' && !document.hidden) scheduleRefresh(); }, 120000);
+    document.addEventListener('visibilitychange', () => { if (S && isAdmin() && S.mode === 'supabase' && !document.hidden) scheduleRefresh(); });
     setInterval(() => {
       // Demo mode has no cron: read the demo mailbox hourly while the page is open.
       if (S && S.mode === 'mock' && S.mail.hourly && S.mail.address && (!S.mail.lastSync || Date.now() - S.mail.lastSync >= HOUR)) syncMail();
