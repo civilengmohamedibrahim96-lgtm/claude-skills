@@ -318,6 +318,7 @@ function renderHeader() {
   $('#remBtn').setAttribute('aria-label', `Reminders (${uc})`);
   $('#teamBtn').hidden = !isAdmin();
   $('#meBtn').innerHTML = avatar(S.me);
+  if (calls) $('#pinBar').innerHTML = calls.pinBarHTML();
   $('#resetBtn').hidden = S.mode !== 'mock';
   const vb = $('#viewBanner');
   if (S.mode === 'mock') {
@@ -537,7 +538,7 @@ function widgetModel() {
       unread: (p.mailLog || []).some((e) => e.at > (p.mailSeen || 0)),
     };
   });
-  return { items, role: widgetRole(myCol) };
+  return { items, role: widgetRole(myCol), people: calls ? calls.widgetPeople() : [] };
 }
 /** Leaders (and anyone with no column of their own) watch everyone's most urgent tenders; engineers watch their own. */
 const widgetRole = (myCol) => (S.me && (S.me.leader || !myCol) ? 'leader' : 'engineer');
@@ -1883,6 +1884,7 @@ function bindStatic() {
   $('#mailBtn').onclick = () => sheet('mailSheet');
   $('#remBtn').onclick = () => sheet('remSheet');
   $('#callBtn').onclick = () => sheet('callSheet');
+  $('#pinBar').onclick = (e) => calls.onClick(e);
   $('#widgetBtn').onclick = toggleWidget;
   $('#assetsBtn').onclick = openAssets;
   $('#teamBtn').onclick = () => sheet('teamSheet');
@@ -1915,7 +1917,7 @@ function bindStatic() {
 /** Loads the board and starts the UI. Resolves false when the signed-in email is not on the team. */
 export async function startApp(layer) {
   dl = layer;
-  calls = calls || createCalls({ dl: layer, getS: () => S, toast, refresh, openWidget: () => toggleWidget() });
+  calls = calls || createCalls({ dl: layer, getS: () => S, toast, refresh, openWidget: () => toggleWidget(), repaint: () => renderBoard() });
   S = await dl.loadBoard();
   derive();
   if (!S.me) return false;

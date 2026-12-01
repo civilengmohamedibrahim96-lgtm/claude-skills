@@ -929,6 +929,16 @@ body.ringing .appbar,body.ringing .toolbar,body.ringing .board{animation:callSha
 .cl-widget div{flex:1;display:flex;flex-direction:column}
 .cl-widget small{color:var(--muted);font-size:12px;line-height:1.45}
 .call-btn svg.i{color:var(--ok)}
+.call-btn{background:#E6F2EA;border-color:#BFDCC9}
+.pin-bar{display:flex;align-items:center;gap:4px}
+.pin-av{position:relative;border:0;background:none;padding:0;border-radius:50%}
+.pin-av .avatar{box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--ok)}
+.pin-av:hover .avatar{box-shadow:0 0 0 2px #fff,0 0 0 4.5px var(--ok)}
+.pin-av i{position:absolute;top:-8px;right:-5px;display:flex}
+.pin-av i svg.i{width:12px;height:12px;fill:#E8B007;stroke:#8A5A00;stroke-width:1.4}
+.pin-star{font-size:18px;line-height:1;color:var(--muted)}
+.pin-star.on{color:#E8B007}
+@media (max-width:860px){.pin-bar{display:none}}
 
 @media (max-width:860px){
   .call-missed{top:62px;flex-wrap:wrap}

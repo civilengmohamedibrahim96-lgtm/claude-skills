@@ -3,13 +3,13 @@
 // "On my way" or "Not now". No reply in RING_MS = a missed call that stays until "Got it".
 import { $, esc, icon, avatar, firstName, ago } from './lib/util.js';
 import { RING_MS } from './data/contract.js';
-import { widgetAlert, clearAlert, widgetOpen, pipSupported } from './widget.js';
+import { widgetAlert, clearAlert, widgetOpen, pipSupported, setWidgetCalls } from './widget.js';
 
 const RESULT_MS = 2 * 60000;        // the caller sees the answer for up to 2 minutes
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-export function createCalls({ dl, getS, toast, refresh, openWidget }) {
+export function createCalls({ dl, getS, toast, refresh, openWidget, repaint = () => {} }) {
   const S = () => getS();
   const me = () => S() && S().me;
   const userById = (id) => (S().users || []).find((u) => u.id === id);
@@ -31,6 +31,35 @@ export function createCalls({ dl, getS, toast, refresh, openWidget }) {
   const expired = new Set();         // call ids we asked the server to turn into missed
   const dismissed = new Set();       // caller results closed by the caller
   const pushedMissed = new Set();
+
+  /* ---------- pinned people (one-tap calling), kept in this browser ---------- */
+  const PIN_KEY = 'rendcon-call-pins-v1';
+  function pinIds() {
+    let ids = null;
+    try { ids = JSON.parse(localStorage.getItem(PIN_KEY) || 'null'); } catch (_) { ids = null; }
+    if (!Array.isArray(ids)) { const l = leader(); ids = l && me() && l.id !== me().id ? [l.id] : []; }   // the leader is pinned until you choose
+    return ids.filter((id) => userById(id) && id !== (me() || {}).id);
+  }
+  function togglePin(id) {
+    const ids = pinIds();
+    const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id].slice(-5);
+    try { localStorage.setItem(PIN_KEY, JSON.stringify(next)); } catch (_) { /* storage unavailable */ }
+    repaint();
+    renderSheet();
+  }
+  /** Everyone you can call, pinned first, for the floating window. */
+  function widgetPeople() {
+    if (!S() || !me()) return [];
+    const pins = pinIds(), out = outgoing();
+    return (S().users || []).filter((u) => u.id !== me().id)
+      .sort((a, b) => (pins.includes(b.id) - pins.includes(a.id)) || (b.leader - a.leader) || a.order - b.order)
+      .map((u) => ({ id: u.id, name: u.name, color: u.color, leader: !!u.leader, pinned: pins.includes(u.id), ringing: !!(out && out.calleeId === u.id && isLive(out)) }));
+  }
+  /** Pinned people as round buttons for the main top bar. */
+  function pinBarHTML() {
+    if (!S() || !me()) return '';
+    return pinIds().map((id) => { const u = userById(id); return `<button class="pin-av" data-call="${esc(u.id)}" title="Call ${esc(u.name)}" aria-label="Call ${esc(u.name)}">${avatar(u, 'sm')}${u.leader ? `<i>${icon('crown')}</i>` : ''}</button>`; }).join('');
+  }
 
   /* ---------- what is happening now ---------- */
   const isLive = (c) => c.status === 'ringing' && Date.now() - c.at < RING_MS;
@@ -257,6 +286,7 @@ export function createCalls({ dl, getS, toast, refresh, openWidget }) {
     if (d.callback || d.recall || d.call) return call(d.callback || d.recall || d.call);
     if (d.hangup) { await dl.cancelCall(d.hangup).catch(() => {}); dismissed.add(d.hangup); return refresh(true); }
     if (d.dismiss) { dismissed.add(d.dismiss); return sync(); }
+    if (d.pin) return togglePin(d.pin);
     if (d.widget) return openWidget && openWidget();
     if (d.demoring) { await dl.demoIncomingCall().catch((err) => toast(esc(err.message), 'x')); return refresh(true); }
   }
@@ -271,6 +301,7 @@ export function createCalls({ dl, getS, toast, refresh, openWidget }) {
       const ringing = out && out.calleeId === u.id && isLive(out);
       return `<div class="cl-row ${u.leader ? 'lead' : ''}">${avatar(u, compact ? 'sm' : '')}
         <div class="cl-b"><b dir="auto">${esc(compact ? firstName(u.name) : u.name)}</b>${u.leader ? `<span class="lead-tag">${icon('crown')}Leader</span>` : ''}</div>
+        ${compact ? '' : `<button class="btn ghost icon sm pin-star ${pinIds().includes(u.id) ? 'on' : ''}" data-pin="${esc(u.id)}" aria-pressed="${pinIds().includes(u.id)}" title="${pinIds().includes(u.id) ? 'Unpin from the top bar' : 'Pin to the top bar for one-tap calling'}" aria-label="Pin ${esc(u.name)}">${pinIds().includes(u.id) ? '★' : '☆'}</button>`}
         <button class="btn sm ${ringing ? '' : 'primary'}" data-call="${esc(u.id)}" ${ringing ? 'disabled' : ''} aria-label="Call ${esc(u.name)}">${icon('phone')}${ringing ? 'Ringing' : 'Call'}</button></div>`;
     }).join('')}</div>`;
   }
@@ -295,6 +326,7 @@ export function createCalls({ dl, getS, toast, refresh, openWidget }) {
     sh.innerHTML = `<div class="sheet-head"><span style="color:var(--accent)">${icon('phone')}</span><h2>Call someone</h2><button class="btn icon" data-x aria-label="Close">${icon('x')}</button></div>
     <div class="sheet-body">
       <p class="cl-hint">Their screen shakes and shows your name. They answer <b>On my way</b> or <b>Not now</b>. No answer in 45 seconds is a missed call they must dismiss.</p>
+      <p class="cl-hint">Tap ☆ to pin someone. Pinned people sit next to the phone icon at the top, and in the floating window, for one-tap calling.</p>
       ${ld && ld.id !== m.id ? `<button class="cl-leader" data-call="${esc(ld.id)}">${avatar(ld)}<span><small>${icon('crown')}Team leader</small><b dir="auto">Call ${esc(ld.name)}</b></span>${icon('phone')}</button>` : ''}
       ${peopleList(false, ld && ld.id !== m.id ? ld.id : null)}
       <h3 class="cl-h">Recent calls</h3>
@@ -311,5 +343,6 @@ export function createCalls({ dl, getS, toast, refresh, openWidget }) {
     sh.onclick = (e) => { if (!e.target.closest('[data-x]')) onClick(e); };
   }
 
-  return { sync, call, renderSheet };
+  setWidgetCalls(call, togglePin);
+  return { sync, call, renderSheet, widgetPeople, pinBarHTML, onClick };
 }

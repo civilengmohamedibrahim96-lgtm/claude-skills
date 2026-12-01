@@ -19,6 +19,9 @@ let onPick = () => {};
 let onState = () => {};
 let alertData = null;
 let alertTimer = null;
+let onPin = null;        // (personId) → pin / unpin for one-tap calling
+let onCall = null;       // (personId) → rings that person (calls.js)
+let callOpen = false;    // the people list under the phone button
 let showAll = false;     // false = the role's default scope (mine / most urgent)
 try { showAll = localStorage.getItem(SCOPE_KEY) === 'all'; } catch (_) { showAll = false; }
 
@@ -51,6 +54,24 @@ svg.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .walert button{border:1px solid var(--line-2);background:#fff;border-radius:6px;font-size:12px;padding:3px 9px}
 .walert button.x{border:0;background:transparent;padding:2px;color:var(--muted)}
 @keyframes pop{from{transform:translateY(-4px);opacity:0}}
+.pins{display:flex;gap:4px}
+.pin{position:relative;width:26px;height:26px;border-radius:50%;border:2px solid #2E7D4F;color:#fff;font-size:10px;font-weight:600;display:grid;place-items:center;padding:0}
+.pin:hover{box-shadow:0 0 0 3px rgba(46,125,79,.45)}
+.pin.ringing{animation:shake 1s ease infinite}
+.pin .crown{position:absolute;top:-9px;right:-5px;font-style:normal;font-size:11px;color:#E8B007}
+.phone{display:grid;place-items:center;width:30px;height:26px;border-radius:7px;border:0;background:#2E7D4F;color:#fff}
+.phone svg.i{width:15px;height:15px}
+.phone[aria-expanded=true]{background:#F2F2EF;color:#2E7D4F}
+.wcall{flex:none;margin:8px 8px 0;background:#fff;border:1px solid var(--line);border-radius:10px;max-height:46vh;overflow:auto;animation:pop .2s ease}
+.cp-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-top:1px solid var(--line)}
+.cp-row:first-child{border-top:0}
+.cp-n{flex:1;min-width:0;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp-n em{font-style:normal;font-size:10px;font-weight:600;color:#8A5A00;background:#FFF4D6;border-radius:999px;padding:1px 6px}
+.cp-row .av{width:22px;height:22px;font-size:9px}
+.star{border:0;background:none;font-size:17px;line-height:1;color:var(--muted);padding:2px 4px}
+.star.on{color:#E8B007}
+.cbtn{display:inline-flex;align-items:center;gap:5px;border:0;border-radius:7px;background:#2E7D4F;color:#fff;font-size:12px;font-weight:600;padding:4px 10px}
+.cbtn:disabled{opacity:.6}
 /* calls: a ringing call shakes the window; a missed call stays red until "Got it" */
 @keyframes shake{0%,26%,100%{transform:none}3%,11%,19%{transform:translateX(-6px)}7%,15%,23%{transform:translateX(6px)}}
 body.ringing .grid,body.ringing .walert{animation:shake 1.6s ease infinite}
@@ -112,7 +133,11 @@ function render() {
   const bar = d.getElementById('wbar');
   const scopeLabel = leader() ? 'Most urgent' : 'Mine';
   const count = showAll || !leader() ? `${list.length} active` : `${list.length} of ${model.items.length} active`;
-  bar.innerHTML = `<b>Tenders</b><span class="n">${count}</span><span class="grow"></span>
+  const people = model.people || [];
+  const pins = people.filter((u) => u.pinned);
+  const callUI = onCall && people.length ? `<span class="pins">${pins.map((u) => `<button type="button" class="pin ${u.ringing ? 'ringing' : ''}" data-call="${esc(u.id)}" title="Call ${esc(u.name)}" aria-label="Call ${esc(u.name)}" style="background:${safeColor(u.color)}">${esc(initials(u.name))}${u.leader ? '<i class="crown">♛</i>' : ''}</button>`).join('')}</span>
+    <button type="button" class="phone" data-callmenu aria-expanded="${callOpen}" title="Call someone to your desk" aria-label="Call someone">${icon('phone')}</button>` : '';
+  bar.innerHTML = `<b>Tenders</b><span class="n">${count}</span><span class="grow"></span>${callUI}
     <div class="seg" role="group" aria-label="Show"><button type="button" data-scope="def" aria-pressed="${!showAll}">${scopeLabel}</button><button type="button" data-scope="all" aria-pressed="${showAll}">All</button></div>`;
   const al = d.getElementById('walert');
   al.hidden = !alertData;
@@ -121,6 +146,15 @@ function render() {
   if (alertData) {
     al.innerHTML = `${icon(alertData.icon || 'bell')}<div class="t"><b dir="auto">${esc(alertData.title)}</b>${alertData.body ? `<span dir="auto">${esc(alertData.body)}</span>` : ''}</div>
       ${alertData.action ? `<button type="button" class="a1" data-alert-act>${esc(alertData.action)}</button>` : ''}${alertData.action2 ? `<button type="button" data-alert-act2>${esc(alertData.action2)}</button>` : ''}<button type="button" class="x" data-alert-x aria-label="Dismiss">${icon('x')}</button>`;
+  }
+  const cp = d.getElementById('wcall');
+  cp.hidden = !(callOpen && onCall);
+  if (callOpen && onCall) {
+    cp.innerHTML = people.length ? people.map((u) => `<div class="cp-row"><span class="av" style="background:${safeColor(u.color)}">${esc(initials(u.name))}</span>
+      <span class="cp-n" dir="auto">${esc(u.name)}${u.leader ? ' <em>Leader</em>' : ''}</span>
+      <button type="button" class="star ${u.pinned ? 'on' : ''}" data-pin="${esc(u.id)}" aria-pressed="${!!u.pinned}" title="${u.pinned ? 'Unpin' : 'Pin to the top bar'}" aria-label="${u.pinned ? 'Unpin' : 'Pin'} ${esc(u.name)}">${u.pinned ? '★' : '☆'}</button>
+      <button type="button" class="cbtn" data-call="${esc(u.id)}" ${u.ringing ? 'disabled' : ''}>${icon('phone')}${u.ringing ? 'Ringing' : 'Call'}</button></div>`).join('')
+      : '<div class="empty">Nobody else is on the team yet</div>';
   }
   // Keep scroll position across live repaints.
   const g = d.getElementById('grid'), st = g.scrollTop;
@@ -137,6 +171,11 @@ function bind(d) {
       onPick(box.dataset.id);
       return;
     }
+    const cb = e.target.closest('[data-call]');
+    if (cb && onCall) { onCall(cb.dataset.call); callOpen = false; render(); return; }
+    if (e.target.closest('[data-callmenu]')) { callOpen = !callOpen; render(); return; }
+    const pn = e.target.closest('[data-pin]');
+    if (pn && onPin) { onPin(pn.dataset.pin); return; }
     const m = e.target.closest('[data-scope]');
     if (m) {
       showAll = m.dataset.scope === 'all';
@@ -164,7 +203,7 @@ function build(w, sprite) {
   const st = d.createElement('style');
   st.textContent = CSS;
   d.head.appendChild(st);
-  d.body.innerHTML = `<div class="wbar" id="wbar"></div><div class="walert" id="walert" role="status" hidden></div><main class="grid" id="grid" aria-label="Active tenders"></main><div class="foot">Click a box to open it in the Redcon tab</div>`;
+  d.body.innerHTML = `<div class="wbar" id="wbar"></div><div class="walert" id="walert" role="status" hidden></div><div class="wcall" id="wcall" hidden></div><main class="grid" id="grid" aria-label="Active tenders"></main><div class="foot">Click a box to open it in the Redcon tab</div>`;
   if (sprite) d.body.prepend(d.importNode(sprite, true));
   bind(d);
 }
@@ -208,6 +247,9 @@ export async function openWidget(m, pick, stateChange = () => {}) {
 }
 
 export function closeWidget() { if (widgetOpen()) win.close(); win = null; onState(false); }
+
+/** Calls (calls.js): a phone button + pinned people in the window's top bar. */
+export function setWidgetCalls(call, pin) { onCall = call; onPin = pin; render(); }
 
 /** Repaints the widget with a new model; a no-op while it is closed. */
 export function paintWidget(m) { model = m; render(); }
