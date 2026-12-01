@@ -238,7 +238,7 @@ export function createChat({ dl, getS, toast, enablePushUI = null, pushSupported
     const c = list.find((x) => x.id === active);
     $('#chHead', sh).innerHTML = `<button class="btn icon ghost ch-back" data-back aria-label="All conversations">${icon('left')}</button>
       ${c.all ? `<span class="avatar all">${icon('users')}</span>` : avatar(c.user)}
-      <span class="ch-hb"><b dir="auto">${esc(c.name)}</b><small>${c.all ? `Everyone on the team (${c.count} people) gets these messages` : 'Only the two of you see this'}</small></span>
+      <span class="ch-hb"><b dir="auto">${esc(c.name)}</b><small>${c.all ? `Everyone on the team (${c.count} ${c.count === 1 ? 'person' : 'people'}) gets these messages` : 'Only the two of you see this'}</small></span>
       ${!c.all && c.user ? `<button class="btn sm" data-callp="${esc(c.id)}">${icon('phone')}Call</button>` : ''}`;
     const ta = $('#chText', sh);
     ta.placeholder = c.all ? 'Message everyone on the team…' : `Message ${c.first}…`;
