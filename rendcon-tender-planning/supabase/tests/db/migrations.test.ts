@@ -20,7 +20,7 @@ const TABLES = [
   'mail_events', 'links', 'comments', 'date_changes', 'project_seen',
   'review_queue', 'processed_messages', 'match_examples', 'mail_runs',
   'reminders', 'reminder_deliveries', 'push_subscriptions', 'settings',
-  'access_requests', 'assets',
+  'access_requests', 'assets', 'calls',
 ];
 
 // Shared-database state built in before(); tests run in declaration order.
@@ -78,7 +78,7 @@ after(async () => {
   await db?.close();
 });
 
-test('1. all 21 tables exist in public', async () => {
+test('1. all 22 tables exist in public', async () => {
   const r = await db.query<{ tablename: string }>(
     "select tablename from pg_tables where schemaname = 'public' order by tablename",
   );
@@ -344,4 +344,52 @@ test('15. assets: any member adds, renames and removes; outsiders and bad links 
   await assert.rejects(as(null, 'anon', () => db.query('select * from public.assets')), /permission denied/);
   const del = await as(ENGINEER, 'authenticated', () => db.query('delete from public.assets where id = $1', [id]));
   assert.equal(del.affectedRows, 1);
+});
+
+test('16. leader: only an admin sets it, and there is at most one', async () => {
+  await assert.rejects(as(ENGINEER, 'authenticated', () =>
+    db.query('select public.rpc_set_leader($1)', [engineerId])), /admin only/);
+  await assert.rejects(as(ENGINEER, 'authenticated', () =>
+    db.query('update public.people set is_leader = true where id = $1', [engineerId])), /Only an admin/);
+  await db.query('update public.projects set assignee_id = $1 where id = $2', [engineerId, projectId]);
+  await as(ADMIN, 'authenticated', () => db.query('select public.rpc_set_leader($1)', [engineerId]));
+  const eng = await one<{ has_column: boolean }>('select has_column from public.people where id = $1', [engineerId]);
+  assert.equal(eng.has_column, false);
+  assert.equal((await one<{ a: string | null }>('select assignee_id as a from public.projects where id = $1', [projectId])).a, null);
+  await as(ADMIN, 'authenticated', () => db.query('select public.rpc_set_leader($1)', [adminId]));
+  const leaders = await db.query<{ id: string }>('select id from public.people where is_leader');
+  assert.deepEqual(leaders.rows.map((x) => x.id), [adminId]);
+  await as(ADMIN, 'authenticated', () => db.query('select public.rpc_set_leader(null)'));
+  assert.equal((await one<{ n: number }>('select count(*)::int as n from public.people where is_leader')).n, 0);
+});
+
+test('17. calls: ring, reply once, private to the two people, missed after the timeout', async () => {
+  const start = await as(ADMIN, 'authenticated', () => one<{ id: string }>('select public.rpc_start_call($1) as id', [engineerId]));
+  const id = start.id;
+  await assert.rejects(as(ADMIN, 'authenticated', () => db.query('select public.rpc_start_call($1)', [adminId])), /cannot call yourself/);
+  await assert.rejects(as(ENGINEER, 'authenticated', () =>
+    db.query(`insert into public.calls (caller_id, callee_id) values ($1, $2)`, [engineerId, adminId])), /permission denied/);
+  const outSees = await as(OUTSIDER, 'authenticated', () => one<{ n: number }>('select count(*)::int as n from public.calls'));
+  assert.equal(outSees.n, 0);
+  const engSees = await as(ENGINEER, 'authenticated', () => one<{ n: number }>('select count(*)::int as n from public.calls'));
+  assert.equal(engSees.n, 1);
+  // the caller cannot answer their own call; a fresh ring cannot be expired yet
+  await assert.rejects(as(ADMIN, 'authenticated', () => db.query(`select public.rpc_answer_call($1, 'accepted')`, [id])), /already ended/);
+  await as(ENGINEER, 'authenticated', () => db.query('select public.rpc_expire_call($1)', [id]));
+  assert.equal((await one<{ status: string }>('select status from public.calls where id = $1', [id])).status, 'ringing');
+  await as(ENGINEER, 'authenticated', () => db.query(`select public.rpc_answer_call($1, 'accepted')`, [id]));
+  await assert.rejects(as(ENGINEER, 'authenticated', () => db.query(`select public.rpc_answer_call($1, 'rejected')`, [id])), /already ended/);
+  assert.equal((await one<{ status: string }>('select status from public.calls where id = $1', [id])).status, 'accepted');
+  // an old ring becomes missed and stays unseen until the callee acknowledges it
+  const old = await one<{ id: string }>(
+    `insert into public.calls (caller_id, callee_id, created_at) values ($1, $2, now() - interval '2 minutes') returning id`, [adminId, engineerId]);
+  await as(ADMIN, 'authenticated', () => db.query('select public.rpc_expire_call($1)', [old.id]));
+  let row = await one<{ status: string; seen: boolean }>('select status, seen_at is not null as seen from public.calls where id = $1', [old.id]);
+  assert.deepEqual(row, { status: 'missed', seen: false });
+  await as(ADMIN, 'authenticated', () => db.query('select public.rpc_ack_calls(null)'));   // not the callee: no effect
+  row = await one('select status, seen_at is not null as seen from public.calls where id = $1', [old.id]);
+  assert.equal(row.seen, false);
+  await as(ENGINEER, 'authenticated', () => db.query('select public.rpc_ack_calls($1)', [old.id]));
+  row = await one('select status, seen_at is not null as seen from public.calls where id = $1', [old.id]);
+  assert.equal(row.seen, true);
 });

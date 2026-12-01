@@ -7,7 +7,9 @@
  * @typedef {'new_project'|'update'|'postponed'|'queries_answers'|'queries_sent'|'offer_submitted'|'extension_requested'|'reply_or_follow_up'} MailKind
  *
  * @typedef {{browser:boolean, email:boolean}} Prefs
- * @typedef {{id:string, name:string, email:string, role:'admin'|'engineer', color:string, status:'active', prefs:Prefs, hasColumn:boolean, order:number}} User
+ * @typedef {{id:string, name:string, email:string, role:'admin'|'engineer', color:string, status:'active', prefs:Prefs, hasColumn:boolean, order:number, leader:boolean}} User   // leader: the team leader (at most one)
+ * @typedef {'ringing'|'accepted'|'rejected'|'missed'|'cancelled'} CallStatus   // accepted = "on the way"; missed = no reply in time
+ * @typedef {{id:string, callerId:string, calleeId:string, status:CallStatus, at:number, answeredAt:number, seen:boolean}} Call   // seen: the callee acknowledged it
  * @typedef {{id:string, name:string, ar:string, type:TenderType}} TenderMember
  * @typedef {{id:string, name:string, color:string}} Tag
  * @typedef {{id:string, text:string, done:boolean, note:string, due:string}} Subtask            // due: '' or 'YYYY-MM-DD'
@@ -34,8 +36,8 @@
  * @typedef {{id:string, name:string, url:string, kind:AssetKind, note:string, updatedAt:number, updatedBy:string}} Asset   // a Google Drive link (template folder or file)
  * @typedef {{
  *   mode:'mock'|'supabase', me:User|null, users:User[], tenderTeam:TenderMember[], tags:Tag[],
- *   projects:Project[], reminders:Reminder[], sentLog:SentLogItem[], mail:MailState, folders:{root:string}, assets:Asset[]
- * }} BoardState  // assets: by name; accessRequests: [{id, email, at}] people who signed up and wait for an admin (admins only, newest first); users: active team ordered by `order`; reminders: general ones only (projectId null); sentLog: newest 10; mail.log: newest 30; mail.runs: newest 5; mail.reviews: open only, newest first
+ *   projects:Project[], reminders:Reminder[], sentLog:SentLogItem[], mail:MailState, folders:{root:string}, assets:Asset[], calls:Call[]
+ * }} BoardState  // calls: the signed-in person's calls (made or received), newest first, at most 50; assets: by name; accessRequests: [{id, email, at}] people who signed up and wait for an admin (admins only, newest first); users: active team ordered by `order`; reminders: general ones only (projectId null); sentLog: newest 10; mail.log: newest 30; mail.runs: newest 5; mail.reviews: open only, newest first
  * @typedef {{table:string, type:'INSERT'|'UPDATE'|'DELETE'|'FIRED', record?:object}} ChangeEvent
  *   // 'FIRED' (mock only): a reminder fired in this browser; record = {title, body, projectId}
  */
@@ -90,6 +92,14 @@ export const DATA_LAYER_METHODS = [
   'addAsset',              // ({name, url, kind:AssetKind, note}) → id        url must start with https://
   'updateAsset',           // (id, patch: subset of {name, url, kind, note}) → void
   'deleteAsset',           // (id) → void
+  // leader + calls
+  'setLeader',             // (personId|null) → void   (admin) at most one leader; null = none
+  'startCall',             // (calleeId) → id           rings that person; a new ring to the same person replaces the old one
+  'answerCall',            // (id, 'accepted'|'rejected') → void   callee only, while ringing
+  'cancelCall',            // (id) → void               caller hangs up while ringing
+  'expireCall',            // (id) → void               ringing for RING_MS without a reply → 'missed'
+  'ackCalls',              // (id|null) → void          callee has seen the missed call(s); null = all
+  'notifyCall',            // (id, 'ring'|'missed') → void   best effort: push to the callee's devices when their tab is closed
   // email
   'syncMailNow',           // () → {read:number, created:number, updated:number, review:number}
   'resolveReview',         // (reviewId, {action:'assign', projectId}|{action:'new'}|{action:'dismiss'}) → {projectId:string|null}
@@ -98,6 +108,7 @@ export const DATA_LAYER_METHODS = [
   'deletePushSubscription',// (endpoint) → void
   // demo only
   'resetDemo',             // () → void      supabase layer: throws Error('Not available')
+  'demoIncomingCall',      // () → void      someone calls you (demo only); supabase layer: throws Error('Not available')
 ];
 
 /** Exact system-comment texts (author 'System', sys:true). Dates formatted as '03 Dec 2026' (en-GB day 2-digit, month short, year). */
@@ -156,3 +167,6 @@ export function assertDataLayer(layer) {
   if (missing.length) throw new Error('Data layer is missing: ' + missing.join(', '));
   return true;
 }
+
+/** A call rings this long before it counts as missed. */
+export const RING_MS = 45000;

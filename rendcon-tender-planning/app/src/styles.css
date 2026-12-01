@@ -840,6 +840,115 @@ body{background:#E7E7E3}
 /* Respect the OS "reduce motion" setting: no entrance, hover-lift or looping animations. */
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 
+/* ---------- v8: team leader, calls ("come to my desk"), desktop widget ---------- */
+.lead-tag{display:inline-flex;align-items:center;gap:4px;font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.03em;padding:1px 7px 1px 5px;border-radius:999px;background:#FFF4D6;color:#8A5A00;vertical-align:1px;margin-left:6px}
+.lead-tag svg.i{width:12px;height:12px;fill:#E8B007;stroke:#8A5A00;stroke-width:1.4}
+.lead-crown{display:inline-flex;margin-left:6px;vertical-align:-2px}
+.lead-crown svg.i{width:14px;height:14px;fill:#E8B007;stroke:#8A5A00;stroke-width:1.4}
+.lead-chk{align-items:center;gap:8px}
+.lead-chk svg.i{fill:#E8B007;stroke:#8A5A00;stroke-width:1.4}
+.lead-chk small{color:var(--muted);font-size:12px;margin-left:4px}
+.avatar.xl{width:84px;height:84px;font-size:30px}
+
+/* the ring: whole app shakes in short bursts while a call rings */
+@keyframes callShake{
+  0%,26%,100%{transform:none}
+  2%,10%,18%{transform:translate3d(-7px,0,0) rotate(-.4deg)}
+  6%,14%,22%{transform:translate3d(7px,0,0) rotate(.4deg)}
+}
+body.ringing .appbar,body.ringing .toolbar,body.ringing .board{animation:callShake 1.6s var(--ease) infinite}
+@keyframes ciPulse{0%{box-shadow:0 0 0 0 rgba(238,106,31,.55),0 0 0 0 rgba(238,106,31,.35)}100%{box-shadow:0 0 0 26px rgba(238,106,31,0),0 0 0 52px rgba(238,106,31,0)}}
+@keyframes ciIn{from{opacity:0;transform:translate(-50%,-46%) scale(.94)}to{opacity:1;transform:translate(-50%,-50%)}}
+@keyframes ciWiggle{0%,30%,100%{transform:none}5%,15%,25%{transform:rotate(-3deg)}10%,20%{transform:rotate(3deg)}}
+.call-scrim{position:fixed;inset:0;background:rgba(17,17,17,.55);backdrop-filter:blur(2px);z-index:95}
+.call-in{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:96;width:min(380px,calc(100vw - 32px));background:var(--surface);border-radius:20px;box-shadow:var(--shadow-3);padding:30px 24px 20px;text-align:center;animation:ciIn .35s var(--ease) both;border-top:6px solid var(--accent)}
+.call-in .ci-ring{display:inline-block;border-radius:50%;animation:ciPulse 1.3s ease-out infinite,ciWiggle 1.6s ease-in-out infinite;margin-bottom:14px}
+.call-in h2{margin:0;font-size:24px;letter-spacing:-.01em}
+.call-in p{margin:6px 0 20px;color:var(--ink-2);font-size:15px}
+.call-in .lead-tag{margin:0 2px 0 0}
+.ci-acts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ci-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:52px;border-radius:14px;border:0;font-size:16px;font-weight:600;transition:transform .12s,filter .15s}
+.ci-btn:active{transform:scale(.97)}
+.ci-btn:hover{filter:brightness(1.06)}
+.ci-btn svg.i{width:20px;height:20px;stroke-width:2.4}
+.ci-btn.yes{background:var(--ok);color:#fff}
+.ci-btn.no{background:var(--surface-3);color:var(--ink);border:1px solid var(--line-2)}
+.ci-left{display:block;margin-top:12px;color:var(--muted);font-size:12px}
+
+/* missed call: loud, stays until "Got it" */
+@keyframes cmBlink{0%,100%{box-shadow:0 0 0 4px rgba(200,50,30,.25),var(--shadow-3)}50%{box-shadow:0 0 0 10px rgba(200,50,30,.08),var(--shadow-3)}}
+.call-missed{position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:94;width:min(620px,calc(100vw - 24px));display:flex;align-items:center;gap:14px;padding:14px 14px 14px 16px;border-radius:16px;background:var(--danger);color:#fff;animation:cmBlink 1.4s ease-in-out infinite}
+.cm-ico{flex:none;width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.18);display:grid;place-items:center}
+.cm-ico svg.i{width:24px;height:24px;stroke-width:2.2}
+.cm-b{flex:1;min-width:0;display:flex;flex-direction:column}
+.cm-b b{font-size:17px}
+.cm-b span{font-size:14px;opacity:.95}
+.cm-b small{font-size:12px;opacity:.8;margin-top:2px}
+.cm-acts{display:flex;gap:8px;flex:none}
+.call-missed .btn{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.35);color:#fff}
+.call-missed .btn.dark{background:#fff;color:var(--danger);border-color:#fff}
+
+/* caller: calling… / on the way / not at the desk */
+.call-out{position:fixed;right:18px;bottom:18px;z-index:93;display:flex;align-items:center;gap:12px;min-width:300px;max-width:calc(100vw - 36px);padding:12px 12px 12px 14px;border-radius:14px;background:var(--surface);box-shadow:var(--shadow-3);border-left:5px solid var(--accent);animation:menuIn .25s var(--ease)}
+.call-out .co-b{flex:1;min-width:0;display:flex;flex-direction:column}
+.call-out .co-b b{font-size:15px}
+.call-out .co-b small{color:var(--muted);font-size:12.5px}
+.call-out.ringing .avatar{animation:ciPulse 1.3s ease-out infinite}
+.call-out.ok{border-left-color:var(--ok)}
+.call-out.ok .co-b b{color:var(--ok)}
+.call-out.away{border-left-color:var(--muted)}
+
+/* call sheet */
+.cl-hint{margin:0 0 14px;color:var(--muted);font-size:13px;line-height:1.5}
+.cl-leader{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;margin-bottom:14px;border-radius:12px;border:1px solid #F0D68A;background:#FFF9E8;text-align:left;transition:background .15s}
+.cl-leader:hover{background:#FFF3D1}
+.cl-leader > span:not(.avatar){flex:1;display:flex;flex-direction:column}
+.cl-leader .avatar{width:40px;height:40px;font-size:14px}
+.cl-leader small{display:inline-flex;align-items:center;gap:4px;color:#8A5A00;font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.cl-leader small svg.i{width:12px;height:12px;fill:#E8B007;stroke:#8A5A00;stroke-width:1.4}
+.cl-leader b{font-size:15px}
+.cl-leader > svg.i{width:20px;height:20px;color:var(--ok)}
+.cl-list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.cl-row{display:flex;align-items:center;gap:10px;padding:9px 10px 9px 12px;border-top:1px solid var(--line)}
+.cl-row:first-child{border-top:0}
+.cl-row.lead{background:#FFFCF2}
+.cl-b{flex:1;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:2px}
+.cl-b b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl-h{margin:20px 0 8px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.cl-empty{color:var(--muted);font-size:13px;margin:6px 0}
+.cl-recent{display:flex;flex-direction:column;gap:2px}
+.cr-row{display:flex;align-items:center;gap:8px;padding:6px 2px;font-size:13px}
+.cr-row small{color:var(--muted);font-size:12px;white-space:nowrap}
+.cr-n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cr-dir{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--surface-3);color:var(--ink-2)}
+.cr-dir svg.i{width:12px;height:12px}
+.cr-dir.in{background:var(--accent-soft);color:var(--accent-2)}
+.pill.ok{background:#DDF0E4;color:var(--ok)}
+.pill.away{background:#F7DEDA;color:var(--danger)}
+.cl-widget{display:flex;align-items:center;gap:12px;margin-top:20px;padding:12px 14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
+.cl-widget div{flex:1;display:flex;flex-direction:column}
+.cl-widget small{color:var(--muted);font-size:12px;line-height:1.45}
+.call-btn svg.i{color:var(--ok)}
+.call-btn{background:#E6F2EA;border-color:#BFDCC9}
+.pin-bar{display:flex;align-items:center;gap:4px}
+.pin-av{position:relative;border:0;background:none;padding:0;border-radius:50%}
+.pin-av .avatar{box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--ok)}
+.pin-av:hover .avatar{box-shadow:0 0 0 2px #fff,0 0 0 4.5px var(--ok)}
+.pin-av i{position:absolute;top:-8px;right:-5px;display:flex}
+.pin-av i svg.i{width:12px;height:12px;fill:#E8B007;stroke:#8A5A00;stroke-width:1.4}
+.pin-star{font-size:18px;line-height:1;color:var(--muted)}
+.pin-star.on{color:#E8B007}
+@media (max-width:860px){.pin-bar{display:none}}
+
+@media (max-width:860px){
+  .call-missed{top:62px;flex-wrap:wrap}
+  .cm-acts{width:100%;justify-content:flex-end}
+  .call-out{left:12px;right:12px;bottom:12px;min-width:0}
+}
+/* reduced motion: no shaking, the call card and red banner still show */
+@media (prefers-reduced-motion:reduce){
+  body.ringing .appbar,body.ringing .toolbar,body.ringing .board{animation:none}
+}
 /* ---------- Floating projects window button ---------- */
 #widgetBtn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-2)}
 @media (max-width:860px),(hover:none){#widgetBtn{display:none}}

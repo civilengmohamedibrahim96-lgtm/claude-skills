@@ -7,9 +7,11 @@ import {
 } from './lib/util.js';
 import { KIND_LABELS, REVIEW_REASON_LABELS, OUTCOME_LABELS } from './data/contract.js';
 import { enablePush, pushSupported } from './push.js';
+import { createCalls } from './calls.js';
 import { openWidget, paintWidget, widgetAlert, widgetOpen } from './widget.js';
 
 let dl = null;
+let calls = null;                   // calls + desktop widget (calls.js)
 let S = null;                       // BoardState
 let bound = false;
 let cur = null;                     // open project id
@@ -117,6 +119,7 @@ async function refresh(force = false) {
   S = await dl.loadBoard();
   derive();
   renderBoard();
+  if (calls) calls.sync();
   if (!force && (isEditing($('#page')) || isEditing($('#assetsPage')) || isEditing(openSheetEl()))) { pendingRepaint = true; return; }
   pendingRepaint = false;
   repaintOverlays();
@@ -234,7 +237,7 @@ function colHTML(col, unassigned) {
   return `<section class="col ${unassigned ? 'unassigned' : ''}" data-col="${esc(col ? col.id : '')}">
     <div class="col-head">
       ${unassigned ? `<div class="col-who"><div class="avatar">${icon('mail')}</div><div class="col-title"><span>Unassigned projects</span><small>New jobs land here${workload(items)}</small></div></div>`
-        : `<${canEdit ? 'button' : 'div'} class="col-who" ${canEdit ? `data-profile="${esc(u.id)}" title="Edit ${esc(u.name)}'s profile"` : ''}>${avatar(u)}<div class="col-title"><span dir="auto">${esc(u.name)}</span><small>${items.length} project${items.length === 1 ? '' : 's'}${workload(items)}${canEdit ? `<span class="edit-hint">${icon('edit')}</span>` : ''}</small></div></${canEdit ? 'button' : 'div'}>`}
+        : `<${canEdit ? 'button' : 'div'} class="col-who" ${canEdit ? `data-profile="${esc(u.id)}" title="Edit ${esc(u.name)}'s profile"` : ''}>${avatar(u)}<div class="col-title"><span dir="auto">${esc(u.name)}${u.leader ? `<i class="lead-crown" title="Team leader">${icon('crown')}</i>` : ''}</span><small>${items.length} project${items.length === 1 ? '' : 's'}${workload(items)}${canEdit ? `<span class="edit-hint">${icon('edit')}</span>` : ''}</small></div></${canEdit ? 'button' : 'div'}>`}
       <span class="col-count">${shown.length}</span>
       ${unassigned || !isAdmin() ? '' : `<button class="btn ghost icon sm" data-colmenu="${esc(col.id)}" aria-label="Column options">${icon('dots')}</button>`}
     </div>
@@ -315,6 +318,7 @@ function renderHeader() {
   $('#remBtn').setAttribute('aria-label', `Reminders (${uc})`);
   $('#teamBtn').hidden = !isAdmin();
   $('#meBtn').innerHTML = avatar(S.me);
+  if (calls) $('#pinBar').innerHTML = calls.pinBarHTML();
   $('#resetBtn').hidden = S.mode !== 'mock';
   const vb = $('#viewBanner');
   if (S.mode === 'mock') {
@@ -534,10 +538,10 @@ function widgetModel() {
       unread: (p.mailLog || []).some((e) => e.at > (p.mailSeen || 0)),
     };
   });
-  return { items, role: widgetRole(myCol) };
+  return { items, role: widgetRole(myCol), people: calls ? calls.widgetPeople() : [] };
 }
 /** Leaders (and anyone with no column of their own) watch everyone's most urgent tenders; engineers watch their own. */
-const widgetRole = (myCol) => (S.me && (S.me.role === 'leader' || !myCol) ? 'leader' : 'engineer');
+const widgetRole = (myCol) => (S.me && (S.me.leader || !myCol) ? 'leader' : 'engineer');
 function pickFromWidget(id) {
   if (!proj(id)) return;
   if (location.hash === '#p/' + id) route(); else openProject(id);
@@ -925,6 +929,7 @@ function flash(id) {
 /* ---------------- project page ---------------- */
 function openProject(id) { location.hash = '#p/' + id; }
 function route() {
+  if (location.hash === '#calls') { history.replaceState('', document.title, location.pathname + location.search); sheet('callSheet'); return; }
   const m = location.hash.match(/^#p\/([\w-]+)/);
   assetsOpen = location.hash === '#assets';
   $('#assetsPage').classList.toggle('show', assetsOpen);
@@ -1440,6 +1445,7 @@ function sheet(id) {
   if (id === 'mailSheet') renderMailSheet();
   if (id === 'remSheet') renderRemSheet();
   if (id === 'teamSheet') renderTeamSheet();
+  if (id === 'callSheet') calls.renderSheet();
   $('#scrim').classList.toggle('show', !!id || !!cur || assetsOpen);
 }
 
@@ -1651,7 +1657,7 @@ function renderTeamSheet() {
       </div>
       <div class="members">
     ${order.map((u, ix) => { const st = memberStats(u); return `<div class="member" draggable="true" data-mid="${esc(u.id)}"><span class="grip" title="Drag to reorder" aria-hidden="true">${icon('grip')}</span><span class="mv"><button class="btn ghost icon sm" data-up="${esc(u.id)}" ${ix === 0 ? 'disabled' : ''} aria-label="Move ${esc(u.name)} up" title="Move up">${icon('up1')}</button><button class="btn ghost icon sm" data-down="${esc(u.id)}" ${ix === order.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(u.name)} down" title="Move down">${icon('chev')}</button></span>${avatar(u)}
-      <div class="b"><b dir="auto">${esc(u.name)} ${u.role === 'admin' ? '<span class="pill o">admin</span>' : ''}${me().id === u.id ? '<span class="pill">you</span>' : ''}</b>
+      <div class="b"><b dir="auto">${esc(u.name)} ${u.role === 'admin' ? '<span class="pill o">admin</span>' : ''}${u.leader ? `<span class="lead-tag">${icon('crown')}Leader</span>` : ''}${me().id === u.id ? '<span class="pill">you</span>' : ''}</b>
         <small>${u.email ? esc(u.email) : 'No email, not signed in'}</small>
         <small>${st.active} project${st.active !== 1 ? 's' : ''}${st.late ? ` · <span style="color:var(--danger)">${st.late} overdue</span>` : ''}${colOfUser(u.id) ? '' : ' · no board column'}</small></div>
       <div class="acts">
@@ -1771,6 +1777,7 @@ function editProfile(id) {
       <div class="full"><label class="lbl-sm" for="pfName">Full name</label><input class="in" id="pfName" value="${esc(u.name)}" dir="auto"></div>
       <div><label class="lbl-sm" for="pfEmail">Email</label><input class="in" id="pfEmail" type="email" value="${esc(u.email)}" ${admin ? '' : 'disabled'}></div>
       ${admin && !self ? `<div><label class="lbl-sm" for="pfRole">Access</label><select class="in" id="pfRole"><option value="engineer" ${u.role === 'engineer' ? 'selected' : ''}>Engineer</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option></select></div>` : ''}
+      ${admin ? `<label class="chk-row full lead-chk"><input type="checkbox" id="pfLead" ${u.leader ? 'checked' : ''}>${icon('crown')}Team leader <small>One person who oversees every project and date and assigns the work. They get no column and no projects of their own.</small></label>` : ''}
       <div class="full"><span class="lbl-sm">Avatar colour</span><div class="swatches" id="pfSw">${COLORS.map((c) => `<button type="button" data-c="${esc(c)}" class="${c === u.color ? 'on' : ''}" style="background:${safeColor(c)}" aria-label="Colour ${c}"></button>`).join('')}</div></div>
     </div>
     <span class="lbl-sm">Notifications</span>
@@ -1791,9 +1798,13 @@ function editProfile(id) {
       if (admin && em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return toast('Enter a valid email address', 'x');
       const patch = { name: n, color, prefs: { browser: $('#pfBr').checked, email: $('#pfEm').checked } };
       if (admin) { patch.email = em; if ($('#pfRole')) patch.role = $('#pfRole').value; }
+      const lead = $('#pfLead') ? $('#pfLead').checked : !!u.leader;
       closeModal();
-      const r = await act(() => dl.updatePerson(id, patch));
-      if (r.ok) toast('Profile saved');
+      const r = await act(async () => {
+        await dl.updatePerson(id, patch);
+        if (lead !== !!u.leader) await dl.setLeader(lead ? id : null);
+      });
+      if (r.ok) toast(lead !== !!u.leader ? (lead ? `<b dir="auto">${esc(n)}</b> is now the team leader` : 'No team leader now') : 'Profile saved', lead !== !!u.leader ? 'crown' : 'check');
     };
   });
 }
@@ -1832,7 +1843,7 @@ async function enablePushUI() {
 
 /* ---- add engineer / add person ---- */
 function addColumn() {
-  const free = S.users.filter((u) => u.role === 'engineer' && !colOfUser(u.id));
+  const free = S.users.filter((u) => u.role === 'engineer' && !u.leader && !colOfUser(u.id));
   modal(`<h3>Add engineer</h3>
     ${free.length ? `<span class="lbl-sm">Team members without a column</span><div class="recips" style="margin-bottom:16px">${free.map((u) => `<button data-existing="${esc(u.id)}">${avatar(u, 'sm')}${esc(u.name)}</button>`).join('')}</div><span class="lbl-sm">Or add someone new</span>` : ''}
     ${personFormHTML('m')}
@@ -1872,6 +1883,8 @@ function bindStatic() {
   bindViews();
   $('#mailBtn').onclick = () => sheet('mailSheet');
   $('#remBtn').onclick = () => sheet('remSheet');
+  $('#callBtn').onclick = () => sheet('callSheet');
+  $('#pinBar').onclick = (e) => calls.onClick(e);
   $('#widgetBtn').onclick = toggleWidget;
   $('#assetsBtn').onclick = openAssets;
   $('#teamBtn').onclick = () => sheet('teamSheet');
@@ -1904,6 +1917,7 @@ function bindStatic() {
 /** Loads the board and starts the UI. Resolves false when the signed-in email is not on the team. */
 export async function startApp(layer) {
   dl = layer;
+  calls = calls || createCalls({ dl: layer, getS: () => S, toast, refresh, openWidget: () => toggleWidget(), repaint: () => renderBoard() });
   S = await dl.loadBoard();
   derive();
   if (!S.me) return false;
@@ -1925,6 +1939,7 @@ export async function startApp(layer) {
     }, 60000);
   }
   renderBoard();
+  calls.sync();
   route();
   return true;
 }
