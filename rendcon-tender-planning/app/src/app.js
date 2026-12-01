@@ -28,6 +28,11 @@ let asKind = '';
 const VIEW_KEY = 'rendcon-assets-view-v1';
 let asView = 'grid';
 try { asView = localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'; } catch (_) { asView = 'grid'; }
+const VIEWS = ['board', 'kanban', 'gantt', 'wall'];
+const VIEWS_KEY = 'rendcon-main-view-v1';
+let view = 'board';
+try { const v = localStorage.getItem(VIEWS_KEY); if (VIEWS.includes(v)) view = v; } catch (_) { view = 'board'; }
+let ganttDone = false;
 const SORT_KEY = 'rendcon-sort-v1';
 const FOLD_KEY = 'rendcon-subfold-v1';
 let openFolds = new Set();
@@ -243,7 +248,21 @@ function colHTML(col, unassigned) {
 }
 
 function renderBoard() {
-  const b = $board(), sl = b.scrollLeft;
+  const b = $board();
+  b.className = 'board v-' + view;
+  b.setAttribute('aria-label', { board: 'Tender board', kanban: 'Kanban', gantt: 'Gantt chart', wall: 'Whiteboard' }[view]);
+  $$('#views [data-view]').forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.view === view)));
+  if (view !== 'board') {
+    const st = b.scrollTop, sl = b.scrollLeft, g = $('.gantt', b), gl = g ? g.scrollLeft : null, gt = g ? g.scrollTop : 0;
+    b.innerHTML = view === 'kanban' ? kanbanHTML() : view === 'gantt' ? ganttHTML() : wallHTML();
+    b.scrollTop = st; b.scrollLeft = sl;
+    const g2 = $('.gantt', b);
+    if (g2) { if (gl === null) scrollGanttToToday(g2); else { g2.scrollLeft = gl; g2.scrollTop = gt; } }
+    renderFilters();
+    renderHeader();
+    return;
+  }
+  const sl = b.scrollLeft;
   const cols = S.columns.filter((c) => colUser(c)).sort((a, b2) => S.users.indexOf(colUser(a)) - S.users.indexOf(colUser(b2)));
   const ef = engFilters(), showCol = (id) => !ef.length || ef.includes(id);
   b.innerHTML = (showCol('un') ? colHTML(null, true) : '') + cols.filter((c) => showCol(c.id)).map((c) => colHTML(c, false)).join('') + (isAdmin() && !ef.length ? `<button class="add-col" id="addCol">${icon('plus')}Add engineer</button>` : '');
@@ -281,10 +300,16 @@ function renderFilters() {
 
 function renderHeader() {
   if (!S) return;
-  $('#driveDot').parentElement.classList.toggle('on', !!S.folders.root);
-  $('#driveBtn').title = S.folders.root ? 'Tenders folder – linked' : 'Tenders folder – not set';
-  $('#mailDot').parentElement.classList.toggle('on', !!S.mail.address);
-  $('#remCount').textContent = upcomingCount();
+  $('#driveBtn').classList.toggle('on', !!S.folders.root);
+  $('#driveSub').textContent = S.folders.root ? 'Linked' : 'Not set';
+  $('#mailBtn').classList.toggle('on', !!S.mail.address);
+  const rv = (S.mail.reviews || []).length;
+  $('#mailSub').textContent = rv ? `${rv} email${rv === 1 ? '' : 's'} need review` : (S.mail.address || 'Not set up');
+  $('#moreDot').hidden = !rv;
+  const uc = upcomingCount();
+  $('#remCount').textContent = uc;
+  $('#remCount').toggleAttribute('data-zero', !uc);
+  $('#remBtn').setAttribute('aria-label', `Reminders (${uc})`);
   $('#teamBtn').hidden = !isAdmin();
   $('#meBtn').innerHTML = avatar(S.me);
   $('#resetBtn').hidden = S.mode !== 'mock';
@@ -303,6 +328,231 @@ function updateSyncMeta() {
   const next = Math.max(0, S.mail.lastSync + HOUR - Date.now());
   const agoMin = Math.max(0, Math.round((Date.now() - S.mail.lastSync) / 60000));
   el.textContent = `synced ${agoMin}m ago · next in ${Math.ceil(next / 60000)}m`;
+}
+
+/* ---------------- views: Board / Kanban / Gantt / Whiteboard ---------------- */
+const engineerCols = () => S.columns.filter((c) => colUser(c)).sort((a, b2) => S.users.indexOf(colUser(a)) - S.users.indexOf(colUser(b2)));
+const shortName = (n) => String(n || '').replace(/^Eng\.?\s*/i, '');
+const byDue = (a, b2) => (a.due || '9999').localeCompare(b2.due || '9999');
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const dayDiff = (a, b2) => Math.round((b2 - a) / 864e5);
+const filteringNow = () => !!(query || filterTags.size);
+
+function setView(v) {
+  if (!VIEWS.includes(v) || v === view) return;
+  view = v;
+  try { localStorage.setItem(VIEWS_KEY, v); } catch (_) { /* storage unavailable */ }
+  $board().scrollTop = 0;
+  $board().scrollLeft = 0;
+  renderBoard();
+}
+
+/* ---- Kanban: one column per stage ---- */
+const KSTAGES = [
+  ['todo', 'To assign', 'No engineer yet', '#111111'],
+  ['study', 'In study', 'More than a week left', '#2F7D7A'],
+  ['soon', 'Due in 7 days', 'Including overdue', '#EE6A1F'],
+  ['pp', 'Postponed', 'Tagged Postponed', '#8A8A85'],
+  ['sub', 'Submitted', 'Newest first', '#2E7D4F'],
+];
+function kStage(p) {
+  if (isSubmitted(p)) return 'sub';
+  if (p.tags.includes('pp')) return 'pp';
+  if (!p.columnId) return 'todo';
+  if (p.due && daysUntil(p.due) <= 7) return 'soon';
+  return 'study';
+}
+function kcardHTML(p) {
+  const du = isSubmitted(p) ? { cls: '', rel: 'Submitted' } : dueInfo(p.due);
+  const eng = colUser(colById(p.columnId));
+  return `<button type="button" class="kcard" draggable="true" data-open="${esc(p.id)}" data-kid="${esc(p.id)}">
+    <b dir="auto">${esc(p.title)}</b>
+    <span class="kmeta">${icon('cal')}<span class="${du.cls}">${p.due ? esc(fmtShort(p.due)) : 'No date'}</span>${p.due && !isSubmitted(p) ? `<span class="${du.cls}">· ${esc(du.rel)}</span>` : ''}<span class="grow"></span>${eng ? avatar(eng, 'xs') : ''}</span>
+  </button>`;
+}
+function kanbanHTML() {
+  const groups = Object.fromEntries(KSTAGES.map(([k]) => [k, []]));
+  S.projects.filter(matches).forEach((p) => groups[kStage(p)].push(p));
+  groups.sub.sort((a, b2) => (b2.due || '').localeCompare(a.due || ''));
+  ['todo', 'study', 'soon', 'pp'].forEach((k) => groups[k].sort(byDue));
+  return KSTAGES.map(([k, label, hint, color]) => {
+    const all = groups[k], shown = k === 'sub' ? all.slice(0, 30) : all;
+    return `<section class="kcol" data-stage="${k}">
+      <div class="kcol-h"><i style="background:${color}"></i><div>${esc(label)}<small>${esc(hint)}</small></div><span class="col-count">${all.length}</span></div>
+      <div class="klist">${shown.map(kcardHTML).join('') || '<div class="kempty">Nothing here</div>'}${all.length > shown.length ? `<div class="kempty">+ ${all.length - shown.length} older</div>` : ''}</div>
+    </section>`;
+  }).join('');
+}
+async function kanbanDrop(id, stage, x, y) {
+  const p = proj(id);
+  if (!p) return;
+  const from = kStage(p);
+  if (from === stage) return;
+  const hasSub = isSubmitted(p), hasPp = p.tags.includes('pp');
+  const clear = async () => { if (hasSub) await dl.toggleTag(id, 'sub', false); if (hasPp) await dl.toggleTag(id, 'pp', false); };
+  const t = `<b dir="auto">${esc(p.title)}</b>`;
+  if (stage === 'sub') { const r = await act(async () => { if (hasPp) await dl.toggleTag(id, 'pp', false); await dl.toggleTag(id, 'sub', true); }); if (r.ok) toast(`${t} marked as submitted`); return; }
+  if (stage === 'pp') { const r = await act(async () => { if (hasSub) await dl.toggleTag(id, 'sub', false); await dl.toggleTag(id, 'pp', true); }); if (r.ok) toast(`${t} postponed`, 'clock'); return; }
+  if (stage === 'todo') { const r = await act(async () => { await clear(); await dl.moveProject(id, null, [...columnIdsExcept(null, id), id]); }); if (r.ok) toast(`${t} moved to <b>To assign</b>`, 'user'); return; }
+  // In study / Due in 7 days: back to active. The stage after that follows the submission date.
+  const finish = (r) => { if (!r.ok) return; const now = proj(id); if (now && kStage(now) !== stage) toast(`${t} is active again. Its column follows the submission date.`, 'cal', 4500); else toast(`${t} is active again`, 'left'); };
+  if (p.columnId) { finish(await act(clear)); return; }
+  const cols = engineerCols();
+  if (!cols.length) { toast('Add an engineer first, then assign the project', 'user', 4500); return; }
+  menu(x, y, cols.map((c) => [esc(colUser(c).name), 'user', async () => {
+    const r = await act(async () => { await clear(); await dl.moveProject(id, c.id, [...columnIdsExcept(c.id, id), id]); });
+    if (r.ok) toast(`${t} assigned to <b>${esc(colUser(c).name)}</b>`, 'user');
+  }]));
+  $('#menu').insertAdjacentHTML('afterbegin', '<div class="menu-h" style="padding:6px 10px 4px;font-size:12px;color:var(--muted)">Who is studying it?</div>');
+}
+
+/* ---- Gantt: received → submission date, grouped by engineer ---- */
+function ganttHTML() {
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const items = S.projects.filter(matches).filter((p) => ganttDone || !isSubmitted(p));
+  const dated = items.filter((p) => p.due);
+  let start = addDays(t0, -14), end = addDays(t0, 45);
+  dated.forEach((p) => {
+    const d = toDate(p.due), r = p.received ? toDate(p.received) : null;
+    if (r && r < d && r < start) start = r;
+    if (d < start) start = d;
+    if (d > end) end = d;
+  });
+  if (start < addDays(t0, -120)) start = addDays(t0, -120);
+  if (end > addDays(t0, 365)) end = addDays(t0, 365);
+  start = addDays(start, -start.getDay());          // a Sunday, so Fri/Sat (the weekend) fall on fixed columns
+  end = addDays(end, 7);
+  const N = dayDiff(start, end), ti = dayDiff(start, t0);
+  const months = [];
+  for (let i = 0; i < N; i++) {
+    const d = addDays(start, i);
+    if (!months.length || d.getDate() === 1) months.push({ label: d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), n: 0 });
+    months[months.length - 1].n++;
+  }
+  const days = Array.from({ length: N }, (_, i) => { const d = addDays(start, i); return `<span class="${d.getDay() >= 5 ? 'we' : ''} ${i === ti ? 'td' : ''}">${d.getDate()}</span>`; }).join('');
+  const W = (n) => `calc(var(--day) * ${n})`;
+  const track = `width:${W(N)};background:repeating-linear-gradient(90deg,transparent 0 ${W(5)},var(--surface-2) ${W(5)} ${W(7)})`;
+  const bar = (p, color) => {
+    const d = toDate(p.due), r0 = p.received ? toDate(p.received) : null;
+    const nostart = !r0 || r0 >= d;
+    let s = nostart ? addDays(d, -10) : r0;
+    if (s < start) s = start;
+    const e = d > end ? end : d;
+    const left = dayDiff(start, s), width = Math.max(1, dayDiff(s, e) + 1);
+    const late = !isSubmitted(p) && daysUntil(p.due) < 0;
+    const tip = `${p.title} · ${r0 && !nostart ? fmtDate(p.received) + ' → ' : ''}submission ${fmtDate(p.due)}`;
+    return `<button type="button" class="g-bar ${late ? 'late' : ''} ${isSubmitted(p) ? 'done' : ''} ${nostart ? 'nostart' : ''}" data-open="${esc(p.id)}" title="${esc(tip)}" style="left:${W(left)};width:${W(width)};background:${safeColor(color)}"><span dir="auto">${esc(fmtShort(p.due))}</span></button>`;
+  };
+  const row = (p, color) => `<div class="g-row"><button type="button" class="g-lab" data-open="${esc(p.id)}"><span dir="auto" title="${esc(p.title)}">${esc(p.title)}</span><small>${p.due ? esc(fmtShort(p.due)) : '—'}</small></button><div class="g-track" style="${track}">${p.due ? bar(p, color) : ''}</div></div>`;
+  const groups = [{ label: 'Unassigned', color: '#5B5B57', items: dated.filter((p) => !p.columnId) }]
+    .concat(engineerCols().map((c) => { const u = colUser(c); return { label: u.name, user: u, color: u.color, items: dated.filter((p) => p.columnId === c.id) }; }));
+  const undated = items.filter((p) => !p.due);
+  if (undated.length) groups.push({ label: 'No submission date', color: '#5B5B57', items: undated });
+  const body = groups.filter((g) => g.items.length).map((g) => `<div class="g-grp"><div class="g-grp-h">${g.user ? avatar(g.user, 'xs') : ''}<span dir="auto">${esc(g.label)}</span><small>${g.items.length}</small></div></div>${g.items.sort(byDue).map((p) => row(p, g.color)).join('')}`).join('');
+  return `<div class="vnote"><span class="g-legend"><i style="background:var(--ink-2)"></i>Received → submission date</span><span class="g-legend"><i style="background:var(--danger)"></i>Overdue</span><span class="g-legend"><i style="background:var(--accent)"></i>Today</span><span class="grow"></span><label><input type="checkbox" id="gDone" ${ganttDone ? 'checked' : ''}>Show submitted</label></div>
+  <div class="gantt">${body ? `<div class="g-grid">
+    <div class="g-head"><div class="g-corner">Project</div><div class="g-scale"><div class="g-months">${months.map((m) => `<span style="width:${W(m.n)}">${esc(m.label)}</span>`).join('')}</div><div class="g-days">${days}</div></div></div>
+    ${body}
+    <div class="g-today" style="left:calc(var(--lab) + ${W(ti)} + var(--day) / 2 - 1px)"></div>
+  </div>` : `<div class="vempty">${filteringNow() ? 'No projects match the filters' : 'No active projects'}</div>`}</div>`;
+}
+function scrollGanttToToday(g) {
+  const td = $('.g-today', g);
+  if (!td) return;
+  const lab = $('.g-corner', g).offsetWidth, day = $('.g-days span', g).offsetWidth;
+  g.scrollLeft = Math.max(0, td.offsetLeft - lab - day * 7);
+}
+
+/* ---- Whiteboard: one column per engineer, written by hand ---- */
+let wallFonts = false;
+function ensureWallFonts() {
+  if (wallFonts) return;
+  wallFonts = true;
+  const l = document.createElement('link');
+  l.rel = 'stylesheet';
+  l.href = 'https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Permanent+Marker&family=Aref+Ruqaa:wght@400;700&display=swap';
+  document.head.appendChild(l);
+}
+const MARKERS = ['#1F3B8C', '#B42318', '#1E6B45', '#1C2433', '#6B2FA0'];
+const wallDate = (d) => { const x = toDate(d); return `${x.getDate()}/${x.getMonth() + 1}`; };
+function wallItem(p) {
+  if (isSubmitted(p)) return `<button type="button" class="witem done" data-open="${esc(p.id)}"><span class="wt" dir="auto">${esc(p.title)}</span><span class="wd">✓ ${p.due ? wallDate(p.due) : ''}</span></button>`;
+  let cls = '', extra = '';
+  if (p.due) {
+    const dd = daysUntil(p.due);
+    if (dd < 0) { cls = 'late'; extra = '<span class="wbox">late!</span>'; }
+    else if (dd === 0) { cls = 'late'; extra = '<span class="wbox">today!</span>'; }
+    else if (dd <= 7) cls = 'soon';
+  }
+  return `<button type="button" class="witem" data-open="${esc(p.id)}"><span class="wt" dir="auto">${esc(p.title)}</span><span class="wd ${cls}">${p.due ? '→ ' + wallDate(p.due) : '→ no date yet'}${extra}</span></button>`;
+}
+function wallHTML() {
+  ensureWallFonts();
+  const cols = engineerCols().map((c) => ({ name: shortName(colUser(c).name), id: c.id }));
+  const un = S.projects.filter((p) => !p.columnId && !isSubmitted(p) && matches(p));
+  if (un.length) cols.push({ name: 'Not assigned', id: null });
+  const colsHTML = cols.map((c, i) => {
+    const mine = S.projects.filter((p) => (p.columnId || null) === c.id && matches(p));
+    const act_ = mine.filter((p) => !isSubmitted(p)).sort(byDue);
+    const done = mine.filter(isSubmitted).sort((a, b2) => (b2.due || '').localeCompare(a.due || '')).slice(0, 3);
+    return `<div class="wcol" style="--wc:${MARKERS[i % MARKERS.length]}"><h3 class="wname" dir="auto">${esc(c.name)}</h3><div class="wname-u"></div>
+      ${act_.map(wallItem).join('') || '<div class="wempty">nothing on ✌</div>'}${done.map(wallItem).join('')}</div>`;
+  }).join('');
+  const t = new Date();
+  return `<div class="wall" aria-label="Whiteboard">
+    <span class="wmag" style="top:12px;left:18px;background:#EE6A1F"></span><span class="wmag" style="top:12px;right:18px;background:#2F7D7A"></span>
+    <div class="wall-title">Tenders <small>${esc(t.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</small></div>
+    ${cols.length ? `<div class="wall-cols">${colsHTML}</div>` : '<div class="wempty">Add engineers to fill the board</div>'}
+    <div class="wpen"><i style="background:#1F3B8C"></i><i style="background:#B42318"></i><i style="background:#1C2433"></i></div>
+  </div>`;
+}
+
+function openMore(open) {
+  const pop = $('#morePop');
+  const show = open === undefined ? pop.hidden : open;
+  pop.hidden = !show;
+  $('#moreBtn').setAttribute('aria-expanded', String(show));
+}
+function bindViews() {
+  $('#views').addEventListener('click', (e) => { const t = e.target.closest('[data-view]'); if (t) setView(t.dataset.view); });
+  $('#moreBtn').addEventListener('click', (e) => { e.stopPropagation(); openMore(); });
+  $('#morePop').addEventListener('click', (e) => { if (e.target.closest('.mi') && !e.target.closest('#syncBtn')) openMore(false); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.more-wrap')) openMore(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#morePop').hidden) { openMore(false); $('#moreBtn').focus(); } });
+  const b = $board();
+  b.addEventListener('click', (e) => {
+    if (view === 'board') return;
+    const o = e.target.closest('[data-open]');
+    if (o) openProject(o.dataset.open);
+  });
+  b.addEventListener('change', (e) => { if (e.target.id === 'gDone') { ganttDone = e.target.checked; renderBoard(); } });
+  // Kanban drag (mouse). Touch users open the project and change it there.
+  let kid = null;
+  b.addEventListener('dragstart', (e) => {
+    const c = e.target.closest('[data-kid]');
+    if (!c) return;
+    kid = c.dataset.kid;
+    c.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', kid); } catch (_) { /* some browsers */ }
+  });
+  b.addEventListener('dragend', () => { kid = null; $$('.kcard.dragging,.kcol.over').forEach((x) => x.classList.remove('dragging', 'over')); });
+  b.addEventListener('dragover', (e) => {
+    const col = kid && e.target.closest('.kcol');
+    if (!col) return;
+    e.preventDefault();
+    $$('.kcol.over').forEach((x) => { if (x !== col) x.classList.remove('over'); });
+    col.classList.add('over');
+  });
+  b.addEventListener('drop', (e) => {
+    const col = kid && e.target.closest('.kcol');
+    if (!col) return;
+    e.preventDefault();
+    const id = kid;
+    kid = null;
+    col.classList.remove('over');
+    kanbanDrop(id, col.dataset.stage, e.clientX, e.clientY);
+  });
 }
 
 /* ---------------- drag & drop (mouse + touch, pointer events) ---------------- */
@@ -1575,6 +1825,7 @@ function bindStatic() {
   bindBoardClicks();
   bindSearch();
   bindMeMenu();
+  bindViews();
   $('#mailBtn').onclick = () => sheet('mailSheet');
   $('#remBtn').onclick = () => sheet('remSheet');
   $('#assetsBtn').onclick = openAssets;
