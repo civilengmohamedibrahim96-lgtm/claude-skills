@@ -8,7 +8,7 @@ import {
 import { KIND_LABELS, REVIEW_REASON_LABELS, OUTCOME_LABELS } from './data/contract.js';
 import { enablePush, pushSupported } from './push.js';
 import { createCalls } from './calls.js';
-import { openWidget, paintWidget, widgetAlert, widgetOpen, widgetPinned, onWidgetPin } from './widget.js';
+import { openWidget, paintWidget, widgetAlert, widgetOpen, widgetPinned, onWidgetPin, widgetMode, onWidgetMode } from './widget.js';
 
 let dl = null;
 let calls = null;                   // calls + desktop widget (calls.js)
@@ -566,7 +566,7 @@ async function toggleWidget(quiet = false) {
   const kind = await openWidget(widgetModel(), pickFromWidget, (on) => $('#widgetBtn').setAttribute('aria-pressed', String(on)));
   if (quiet || kind === 'busy') return;
   if (kind === 'blocked') toast('The browser blocked the floating window. Allow pop-ups for this site and try again.', 'x', 6000);
-  else if (kind === 'popup') toast('Floating window opened. It closes when this tab closes.', 'pip', 5000);
+  else if (kind === 'popup') toast(widgetMode() === 'behind' && 'documentPictureInPicture' in window ? 'Floating window opened behind-apps style: other apps can cover it. It closes when this tab closes.' : 'Floating window opened. It closes when this tab closes.', 'pip', 5000);
   else toast('Floating window opened. It stays on top of other apps and closes when this tab closes.', 'pip', 5000);
 }
 
@@ -1901,6 +1901,10 @@ function bindStatic() {
   $('#callBtn').onclick = () => sheet('callSheet');
   $('#pinBar').onclick = (e) => calls.onClick(e);
     $('#widgetBtn').onclick = () => toggleWidget();
+  onWidgetMode((mode, kind) => {
+    if (kind === 'blocked') toast(`Switched to ${mode === 'top' ? 'always on top' : 'behind other apps'}. Click the floating window button at the top of Redcon to open it again.`, 'pip', 7000);
+    else toast(mode === 'top' ? 'Floating window now stays on top of other apps.' : 'Floating window now acts like a normal window: other apps can cover it. Click its taskbar icon to bring it back.', 'pip', 6000);
+  });
   onWidgetPin((on) => toast(on ? `Floating window pinned. It opens again at your first click after you open Redcon (browsers need that one click). ${INSTALL_TIP}` : 'Floating window unpinned.', 'pin', on ? 12000 : 3000));
   $('#assetsBtn').onclick = openAssets;
   $('#teamBtn').onclick = () => sheet('teamSheet');

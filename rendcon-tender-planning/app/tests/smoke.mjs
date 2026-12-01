@@ -222,6 +222,23 @@ try {
     check((await page.evaluate(() => localStorage.getItem('rendcon-widget-pin-v1'))) === null, 'unpin did not stick');
   });
 
+  await step('floating window: switch to behind other apps opens a normal window, and back on top', async () => {
+    await page.click('#widgetBtn');
+    await page.waitForFunction(() => documentPictureInPicture.window && documentPictureInPicture.window.document.querySelector('[data-wmode]'));
+    const [pop] = await Promise.all([
+      page.context().waitForEvent('page'),
+      page.evaluate(() => documentPictureInPicture.window.document.querySelector('[data-wmode]').click()),
+    ]);
+    await pop.waitForSelector('.box');
+    check(!(await page.evaluate(() => !!documentPictureInPicture.window)), 'always-on-top window still open in behind mode');
+    check((await pop.textContent('[data-wmode]')).includes('Behind'), 'mode button does not say Behind');
+    await pop.evaluate(() => setTimeout(() => document.querySelector('[data-wmode]').click(), 0));
+    await page.waitForFunction(() => documentPictureInPicture.window && documentPictureInPicture.window.document.querySelector('.box'));
+    check(pop.isClosed(), 'normal window still open after switching back');
+    check((await page.evaluate(() => localStorage.getItem('rendcon-widget-mode-v1'))) === null, 'mode not back to on top');
+    await page.evaluate(() => documentPictureInPicture.window.close());
+  });
+
   await step('reload keeps the changes', async () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.card');
