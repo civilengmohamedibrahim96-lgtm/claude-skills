@@ -205,6 +205,23 @@ try {
     await page.waitForFunction(() => document.querySelector('#widgetBtn').getAttribute('aria-pressed') === 'false');
   });
 
+  await step('floating window: pin brings it back at the first click after reload, size remembered', async () => {
+    await page.click('#widgetBtn');
+    await page.waitForFunction(() => documentPictureInPicture.window && documentPictureInPicture.window.document.querySelector('[data-wpin]'));
+    await page.evaluate(() => documentPictureInPicture.window.document.querySelector('[data-wpin]').click());
+    check(await page.evaluate(() => documentPictureInPicture.window.document.querySelector('[data-wpin]').getAttribute('aria-pressed')) === 'true', 'pin button not pressed');
+    await page.evaluate(() => documentPictureInPicture.window.close());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.card');
+    check(!(await page.evaluate(() => !!documentPictureInPicture.window)), 'window opened without a click');
+    await page.mouse.click(700, 500);
+    await page.waitForFunction(() => documentPictureInPicture.window && documentPictureInPicture.window.document.querySelectorAll('.box').length > 0);
+    check(!!(await page.evaluate(() => localStorage.getItem('rendcon-widget-place-v1'))), 'window size not remembered');
+    await page.evaluate(() => documentPictureInPicture.window.document.querySelector('[data-wpin]').click());
+    await page.evaluate(() => documentPictureInPicture.window.close());
+    check((await page.evaluate(() => localStorage.getItem('rendcon-widget-pin-v1'))) === null, 'unpin did not stick');
+  });
+
   await step('reload keeps the changes', async () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.card');

@@ -12,6 +12,8 @@
 import { esc, icon, safeColor, initials } from './lib/util.js';
 
 const SCOPE_KEY = 'rendcon-widget-scope-v1';
+const PIN_KEY = 'rendcon-widget-pin-v1';
+const PLACE_KEY = 'rendcon-widget-place-v1';   // last size (and popup position) of the window
 export const URGENT_N = 4;
 let win = null;          // the widget window, while open
 let model = { items: [], role: 'engineer' };
@@ -22,8 +24,36 @@ let alertTimer = null;
 let onPin = null;        // (personId) → pin / unpin for one-tap calling
 let onCall = null;       // (personId) → rings that person (calls.js)
 let callOpen = false;    // the people list under the phone button
+let opening = false;
+let onPinChange = () => {};
 let showAll = false;     // false = the role's default scope (mine / most urgent)
 try { showAll = localStorage.getItem(SCOPE_KEY) === 'all'; } catch (_) { showAll = false; }
+
+const store = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { /* storage unavailable */ } };
+const read = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+
+/** Pinned = the window comes back by itself at the first click after the Redcon tab opens. */
+export const widgetPinned = () => read(PIN_KEY) === '1';
+export function setWidgetPinned(on) { store(PIN_KEY, on ? '1' : null); render(); onPinChange(on); }
+export function onWidgetPin(fn) { onPinChange = fn; }
+
+function place() {
+  let p = null;
+  try { p = JSON.parse(read(PLACE_KEY) || 'null'); } catch (_) { p = null; }
+  const clamp = (v, lo, hi, dflt) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : dflt);
+  return {
+    w: clamp(p && p.w, 260, 1400, 620),
+    h: clamp(p && p.h, 150, 1000, 240),
+    x: p && Number.isFinite(p.x) ? Math.round(p.x) : null,
+    y: p && Number.isFinite(p.y) ? Math.round(p.y) : null,
+  };
+}
+function rememberPlace(w) {
+  try {
+    if (!w || !w.innerWidth) return;
+    store(PLACE_KEY, JSON.stringify({ w: w.innerWidth, h: w.innerHeight, x: w.screenX, y: w.screenY }));
+  } catch (_) { /* window gone */ }
+}
 
 export const pipSupported = () => 'documentPictureInPicture' in window;
 export const widgetOpen = () => !!(win && !win.closed);
@@ -44,6 +74,10 @@ svg.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .wbar b{font-weight:600;font-size:12.5px;letter-spacing:.01em}
 .wbar .n{font-size:11px;color:#A9A9A4}
 .wbar .grow{flex:1}
+.wpin{border:0;background:transparent;color:#A9A9A4;width:26px;height:24px;border-radius:6px;display:grid;place-items:center}
+.wpin:hover{background:#2A2A29;color:#F2F2EF}
+.wpin[aria-pressed=true]{color:var(--accent)}
+.wpin[aria-pressed=true] svg.i{fill:currentColor}
 .seg{display:flex;background:#2A2A29;border-radius:7px;padding:2px}
 .seg button{border:0;background:transparent;color:#C9C9C4;font-size:11.5px;font-weight:500;padding:2px 9px;border-radius:5px}
 .seg button[aria-pressed=true]{background:#F2F2EF;color:#111}
@@ -138,7 +172,8 @@ function render() {
   const callUI = onCall && people.length ? `<span class="pins">${pins.map((u) => `<button type="button" class="pin ${u.ringing ? 'ringing' : ''}" data-call="${esc(u.id)}" title="Call ${esc(u.name)}" aria-label="Call ${esc(u.name)}" style="background:${safeColor(u.color)}">${esc(initials(u.name))}${u.leader ? '<i class="crown">♛</i>' : ''}</button>`).join('')}</span>
     <button type="button" class="phone" data-callmenu aria-expanded="${callOpen}" title="Call someone to your desk" aria-label="Call someone">${icon('phone')}</button>` : '';
   bar.innerHTML = `<b>Tenders</b><span class="n">${count}</span><span class="grow"></span>${callUI}
-    <div class="seg" role="group" aria-label="Show"><button type="button" data-scope="def" aria-pressed="${!showAll}">${scopeLabel}</button><button type="button" data-scope="all" aria-pressed="${showAll}">All</button></div>`;
+    <div class="seg" role="group" aria-label="Show"><button type="button" data-scope="def" aria-pressed="${!showAll}">${scopeLabel}</button><button type="button" data-scope="all" aria-pressed="${showAll}">All</button></div>
+    <button type="button" class="wpin" data-wpin aria-pressed="${widgetPinned()}" title="${widgetPinned() ? 'Pinned: opens again at your first click in Redcon. Click to unpin' : 'Pin: open this window again automatically'}" aria-label="${widgetPinned() ? 'Unpin floating window' : 'Pin floating window'}">${icon('pin')}</button>`;
   const al = d.getElementById('walert');
   al.hidden = !alertData;
   al.className = 'walert' + (alertData && alertData.kind ? ' ' + alertData.kind : '');
@@ -183,6 +218,7 @@ function bind(d) {
       render();
       return;
     }
+    if (e.target.closest('[data-wpin]')) { setWidgetPinned(!widgetPinned()); return; }
     if (e.target.closest('[data-alert-act]')) { const a = alertData; clearAlert(); if (a && a.onAction) a.onAction(); return; }
     if (e.target.closest('[data-alert-act2]')) { const a = alertData; clearAlert(); if (a && a.onAction2) a.onAction2(); return; }
     if (e.target.closest('[data-alert-x]')) clearAlert();
@@ -217,17 +253,25 @@ export async function openWidget(m, pick, stateChange = () => {}) {
   onPick = pick;
   onState = stateChange;
   if (widgetOpen()) { try { win.focus(); } catch (_) { /* ignore */ } return win.__kind || 'popup'; }
+  if (opening) return 'busy';
+  opening = true;
+  try { return await openNow(); } finally { opening = false; }
+}
+
+async function openNow() {
+  const pl = place();
   const sprite = document.querySelector('body > svg');
   let kind = 'popup';
   let w = null;
   if (pipSupported()) {
     try {
-      w = await window.documentPictureInPicture.requestWindow({ width: 620, height: 230 });
+      w = await window.documentPictureInPicture.requestWindow({ width: pl.w, height: pl.h });
       kind = 'pip';
     } catch (_) { w = null; }
   }
   if (!w) {
-    w = window.open('', 'redcon-widget', 'popup=yes,width=620,height=260');
+    const pos = pl.x !== null && pl.y !== null ? `,left=${pl.x},top=${pl.y}` : '';
+    w = window.open('', 'redcon-widget', `popup=yes,width=${pl.w},height=${pl.h}${pos}`);
     if (!w) return 'blocked';
     // A reused popup keeps its old document; start clean.
     w.document.open();
@@ -238,7 +282,9 @@ export async function openWidget(m, pick, stateChange = () => {}) {
   win.__kind = kind;
   build(w, sprite);
   render();
-  const gone = () => { if (win === w) { win = null; onState(false); } };
+  let t = null;
+  w.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => rememberPlace(w), 400); });
+  const gone = () => { rememberPlace(w); if (win === w) { win = null; onState(false); } };
   w.addEventListener('pagehide', gone);
   // The popup fallback dies with the tab too: close it when the main tab goes away.
   if (kind === 'popup') window.addEventListener('pagehide', () => { try { w.close(); } catch (_) { /* ignore */ } }, { once: true });

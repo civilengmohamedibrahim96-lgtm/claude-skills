@@ -8,7 +8,7 @@ import {
 import { KIND_LABELS, REVIEW_REASON_LABELS, OUTCOME_LABELS } from './data/contract.js';
 import { enablePush, pushSupported } from './push.js';
 import { createCalls } from './calls.js';
-import { openWidget, paintWidget, widgetAlert, widgetOpen } from './widget.js';
+import { openWidget, paintWidget, widgetAlert, widgetOpen, widgetPinned, onWidgetPin } from './widget.js';
 
 let dl = null;
 let calls = null;                   // calls + desktop widget (calls.js)
@@ -542,14 +542,29 @@ function widgetModel() {
 }
 /** Leaders (and anyone with no column of their own) watch everyone's most urgent tenders; engineers watch their own. */
 const widgetRole = (myCol) => (S.me && (S.me.leader || !myCol) ? 'leader' : 'engineer');
+/** Browsers open the floating window only from a click, so a pinned window comes back at the first click in this tab. */
+function armPinnedWidget() {
+  if (!widgetPinned()) return;
+  const once = (e) => {
+    if (e.target.closest && e.target.closest('#widgetBtn')) return; // the button opens it itself
+    document.removeEventListener('pointerdown', once, true);
+    document.removeEventListener('keydown', once, true);
+    if (widgetPinned() && !widgetOpen()) toggleWidget(true);
+  };
+  document.addEventListener('pointerdown', once, true);
+  document.addEventListener('keydown', once, true);
+  toast('Floating window is pinned: it opens again at your first click here.', 'pin', 5000);
+}
 function pickFromWidget(id) {
   if (!proj(id)) return;
   if (location.hash === '#p/' + id) route(); else openProject(id);
   // Chrome/Edge bring this tab forward when the click came from the floating window.
   try { window.focus(); } catch (_) { /* browser refused */ }
 }
-async function toggleWidget() {
+const INSTALL_TIP = 'Tip: install Redcon as an app (Edge: menu, Apps, Install this site as an app. Chrome: menu, Cast, save and share, Install page as app), then right-click its taskbar icon and pick Pin to taskbar.';
+async function toggleWidget(quiet = false) {
   const kind = await openWidget(widgetModel(), pickFromWidget, (on) => $('#widgetBtn').setAttribute('aria-pressed', String(on)));
+  if (quiet || kind === 'busy') return;
   if (kind === 'blocked') toast('The browser blocked the floating window. Allow pop-ups for this site and try again.', 'x', 6000);
   else if (kind === 'popup') toast('Floating window opened. It closes when this tab closes.', 'pip', 5000);
   else toast('Floating window opened. It stays on top of other apps and closes when this tab closes.', 'pip', 5000);
@@ -1885,7 +1900,8 @@ function bindStatic() {
   $('#remBtn').onclick = () => sheet('remSheet');
   $('#callBtn').onclick = () => sheet('callSheet');
   $('#pinBar').onclick = (e) => calls.onClick(e);
-  $('#widgetBtn').onclick = toggleWidget;
+    $('#widgetBtn').onclick = () => toggleWidget();
+  onWidgetPin((on) => toast(on ? `Floating window pinned. It opens again at your first click after you open Redcon (browsers need that one click). ${INSTALL_TIP}` : 'Floating window unpinned.', 'pin', on ? 12000 : 3000));
   $('#assetsBtn').onclick = openAssets;
   $('#teamBtn').onclick = () => sheet('teamSheet');
   $('#driveBtn').onclick = folderSettings;
@@ -1941,5 +1957,6 @@ export async function startApp(layer) {
   renderBoard();
   calls.sync();
   route();
+  armPinnedWidget();
   return true;
 }
