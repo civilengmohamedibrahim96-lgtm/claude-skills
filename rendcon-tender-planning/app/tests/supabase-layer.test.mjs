@@ -87,7 +87,7 @@ const make = (opts) => {
 
 // ---------- hand-made rows for loadBoard ----------
 const PEOPLE = [
-  { id: 'u1', name: 'Mina', email: 'Mina@Redcon.com', role: 'admin', color: '#111111', board_order: 0, has_column: true, active: true, prefs: { push: false, email: true } },
+  { id: 'u1', name: 'Mina', email: 'Mina@Redcon.com', role: 'admin', color: '#111111', board_order: 0, has_column: true, active: true, is_leader: true, prefs: { push: false, email: true } },
   { id: 'u2', name: 'Mohamed', email: null, role: 'engineer', color: '#EE6A1F', board_order: 1, has_column: false, active: true, prefs: { push: true, email: false } },
 ];
 const P1 = {
@@ -155,16 +155,17 @@ function boardTables() {
     }]),
     access_requests: ok([{ id: 'ar1', email: 'new@outside.example', created_at: '2026-11-26T10:00:00Z' }]),
     assets: ok([{ id: 'a1', name: 'Templates', url: 'https://drive.google.com/drive/folders/1x', kind: 'auto', note: '', updated_by: 'Mina', updated_at: '2026-11-29T10:00:00Z' }]),
+    calls: ok([{ id: 'c1', caller_id: 'u2', callee_id: 'u1', status: 'missed', created_at: '2026-11-30T09:00:00Z', answered_at: null, seen_at: null }]),
   };
 }
 
 const USER_MINA = {
   id: 'u1', name: 'Mina', email: 'Mina@Redcon.com', role: 'admin', color: '#111111', status: 'active',
-  prefs: { browser: false, email: true }, hasColumn: true, order: 0,
+  prefs: { browser: false, email: true }, hasColumn: true, order: 0, leader: true,
 };
 const USER_MOHAMED = {
   id: 'u2', name: 'Mohamed', email: '', role: 'engineer', color: '#EE6A1F', status: 'active',
-  prefs: { browser: true, email: false }, hasColumn: false, order: 1,
+  prefs: { browser: true, email: false }, hasColumn: false, order: 1, leader: false,
 };
 
 test('assertDataLayer accepts a complete layer and names missing methods', () => {
@@ -242,6 +243,7 @@ test('loadBoard maps hand-made rows to the exact BoardState', async () => {
     folders: { root: 'https://sp.example/root' },
     accessRequests: [{ id: 'ar1', email: 'new@outside.example', at: t('2026-11-26T10:00:00Z') }],
     assets: [{ id: 'a1', name: 'Templates', url: 'https://drive.google.com/drive/folders/1x', kind: 'auto', note: '', updatedAt: t('2026-11-29T10:00:00Z'), updatedBy: 'Mina' }],
+    calls: [{ id: 'c1', callerId: 'u2', calleeId: 'u1', status: 'missed', at: t('2026-11-30T09:00:00Z'), answeredAt: 0, seen: false }],
   });
 });
 
@@ -520,4 +522,29 @@ test('assets: add validates and stamps the author; a missing table loads as an e
   await assert.rejects(layer.updateAsset('a1', { name: '  ' }), /Write a name/);
   const { layer: l2 } = make({ session: { user: { email: 'mina@redcon.com' } }, tables: { ...boardTables(), assets: fail('relation "public.assets" does not exist') } });
   assert.deepEqual((await l2.loadBoard()).assets, []);
+});
+
+test('calls: rpc names and arguments; a missing calls table loads as no calls', async () => {
+  const { layer, client } = make({ session: { user: { email: 'mina@redcon.com' } }, rpcs: { rpc_start_call: ok('c9') } });
+  assert.equal(await layer.startCall('u2'), 'c9');
+  await layer.answerCall('c9', 'accepted');
+  await layer.cancelCall('c9');
+  await layer.expireCall('c9');
+  await layer.ackCalls(null);
+  await layer.setLeader('u2');
+  await layer.setLeader(null);
+  await layer.notifyCall('c9', 'ring');
+  assert.deepEqual(client.log.invoke.at(-1), { name: 'send-reminders', opts: { body: { mode: 'call', callId: 'c9', event: 'ring' } } });
+  const rpcs = client.log.rpc.map((c) => [c.fn, c.args]);
+  assert.deepEqual(rpcs, [
+    ['rpc_start_call', { p_callee: 'u2' }],
+    ['rpc_answer_call', { p_call: 'c9', p_answer: 'accepted' }],
+    ['rpc_cancel_call', { p_call: 'c9' }],
+    ['rpc_expire_call', { p_call: 'c9' }],
+    ['rpc_ack_calls', { p_call: null }],
+    ['rpc_set_leader', { p_person: 'u2' }],
+    ['rpc_set_leader', { p_person: null }],
+  ]);
+  const { layer: l2 } = make({ session: { user: { email: 'mina@redcon.com' } }, tables: { ...boardTables(), calls: fail('relation "public.calls" does not exist') } });
+  assert.deepEqual((await l2.loadBoard()).calls, []);
 });

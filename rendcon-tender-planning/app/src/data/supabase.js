@@ -174,7 +174,7 @@ export function createSupabaseDataLayer({
   }
 
   async function loadBoard() {
-    const [session, people, team, tags, projects, seen, reminders, deliveries, settings, runs, processed, reviews, requests, assets] = await Promise.all([
+    const [session, people, team, tags, projects, seen, reminders, deliveries, settings, runs, processed, reviews, requests, assets, calls] = await Promise.all([
       client.auth.getSession(),
       client.from('people').select('*').eq('active', true).order('board_order'),
       client.from('tender_team').select('*').order('sort').order('name'),
@@ -189,6 +189,7 @@ export function createSupabaseDataLayer({
       client.from('review_queue').select('*').eq('status', 'open').order('created_at', { ascending: false }),
       client.from('access_requests').select('*').order('created_at', { ascending: false }),
       client.from('assets').select('*').order('name'),
+      client.from('calls').select('*').order('created_at', { ascending: false }).limit(50),
     ]);
 
     const email = session?.data?.session?.user?.email ?? '';
@@ -207,6 +208,7 @@ export function createSupabaseDataLayer({
       prefs: { browser: p.prefs?.push ?? true, email: p.prefs?.email ?? true },
       hasColumn: p.has_column,
       order: p.board_order,
+      leader: !!p.is_leader,
     }));
 
     const seenMap = new Map((unwrap(seen) ?? []).map((s) => [s.project_id, ms(s.seen_at)]));
@@ -245,6 +247,10 @@ export function createSupabaseDataLayer({
       // before the assets migration runs the error is ignored and the page is empty
       assets: (assets?.error ? [] : assets?.data ?? []).map((a) => ({
         id: a.id, name: a.name, url: a.url, kind: a.kind ?? 'auto', note: a.note ?? '', updatedAt: ms(a.updated_at), updatedBy: a.updated_by ?? '',
+      })),
+      // before the calls migration runs the error is ignored and there are no calls
+      calls: (calls?.error ? [] : calls?.data ?? []).map((c) => ({
+        id: c.id, callerId: c.caller_id, calleeId: c.callee_id, status: c.status, at: ms(c.created_at), answeredAt: ms(c.answered_at), seen: !!c.seen_at,
       })),
     };
   }
@@ -565,6 +571,40 @@ export function createSupabaseDataLayer({
 
     async deleteAsset(id) {
       unwrap(await client.from('assets').delete().eq('id', id));
+    },
+
+    // ---- leader + calls ----
+    async setLeader(personId) {
+      unwrap(await client.rpc('rpc_set_leader', { p_person: personId || null }));
+    },
+
+    async startCall(calleeId) {
+      return unwrap(await client.rpc('rpc_start_call', { p_callee: calleeId }));
+    },
+
+    async answerCall(id, answer) {
+      unwrap(await client.rpc('rpc_answer_call', { p_call: id, p_answer: answer }));
+    },
+
+    async cancelCall(id) {
+      unwrap(await client.rpc('rpc_cancel_call', { p_call: id }));
+    },
+
+    async expireCall(id) {
+      unwrap(await client.rpc('rpc_expire_call', { p_call: id }));
+    },
+
+    async ackCalls(id) {
+      unwrap(await client.rpc('rpc_ack_calls', { p_call: id || null }));
+    },
+
+    async notifyCall(id, event) {
+      // Best effort: the ring already reached every open tab through realtime.
+      try { await client.functions.invoke('send-reminders', { body: { mode: 'call', callId: id, event } }); } catch (_) { /* push not set up */ }
+    },
+
+    async demoIncomingCall() {
+      throw new Error('Not available');
     },
 
     async updateSettings(patch) {

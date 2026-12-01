@@ -12,12 +12,12 @@ export function createWebPushSender(
 ): PushSender {
   lib.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
   return {
-    async send(sub: PushSubscriptionRow, payload: PushPayload): Promise<PushOutcome> {
+    async send(sub: PushSubscriptionRow, payload: PushPayload, opts?: { ttl?: number }): Promise<PushOutcome> {
       try {
         await lib.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           JSON.stringify(payload),
-          { TTL: 3600, urgency: 'high' },
+          { TTL: opts?.ttl ?? 3600, urgency: 'high' },
         );
         return 'ok';
       } catch (err) {

@@ -1,6 +1,6 @@
 // Demo data layer: implements every method of DATA_LAYER_METHODS in memory,
 // persisted as JSON under one localStorage key (or kept in memory without storage).
-import { SYSTEM_TEXT, assertDataLayer } from './contract.js';
+import { SYSTEM_TEXT, RING_MS, assertDataLayer } from './contract.js';
 import { seedState } from './seed.js';
 import { HOUR, TAG_PALETTE } from '../lib/util.js';
 import { makeProject, newId, runMockSync, applyReview, PALETTE_USERS } from './mock-mail.js';
@@ -114,12 +114,13 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
       folders: { root: st.folders.root || '' },
       assets: (st.assets || []).map((a) => ({ id: a.id, name: a.name, url: a.url, kind: a.kind || 'auto', note: a.note || '', updatedAt: a.updatedAt || 0, updatedBy: a.updatedBy || '' }))
         .sort((a, b) => a.name.localeCompare(b.name)),
+      calls: m ? (st.calls || []).filter((c) => c.callerId === m.id || c.calleeId === m.id).slice().sort((a, b) => b.at - a.at).slice(0, 50).map((c) => ({ ...c })) : [],
       accessRequests: m && m.role === 'admin' ? (st.accessRequests || []).slice().sort((a, b) => b.at - a.at).map((r) => ({ ...r })) : [],
     };
   }
   const userOut = (u) => ({
     id: u.id, name: u.name, email: u.email || '', role: u.role, color: u.color, status: 'active',
-    prefs: { browser: !!u.prefs.browser, email: !!u.prefs.email }, hasColumn: !!u.hasColumn, order: u.order,
+    prefs: { browser: !!u.prefs.browser, email: !!u.prefs.email }, hasColumn: !!u.hasColumn, order: u.order, leader: !!u.leader,
   });
 
   // ---- reminder engine ----
@@ -483,6 +484,77 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     },
     async deleteAsset(id) {
       mutate((st) => { needMe(st); st.assets = (st.assets || []).filter((x) => x.id !== id); });
+    },
+
+    // ---- leader + calls ----
+    async setLeader(personId) {
+      mutate((st) => {
+        needAdmin(st);
+        if (personId && !st.users.some((u) => u.id === personId)) throw new Error('Person not found');
+        st.users.forEach((u) => { u.leader = !!personId && u.id === personId; });
+        // the leader oversees everything and has no column or projects of their own
+        if (personId) {
+          st.users.find((u) => u.id === personId).hasColumn = false;
+          st.projects.filter((p) => p.columnId === personId).forEach((p) => { p.columnId = null; if (!p.tags.includes('un')) p.tags.push('un'); });
+        }
+      });
+    },
+    async startCall(calleeId) {
+      const id = mutate((st) => {
+        const m = needMe(st);
+        if (calleeId === m.id) throw new Error('You cannot call yourself');
+        if (!st.users.some((u) => u.id === calleeId)) throw new Error('That person is not on the team');
+        st.calls = st.calls || [];
+        st.calls.filter((c) => c.callerId === m.id && c.calleeId === calleeId && c.status === 'ringing')
+          .forEach((c) => { c.status = 'cancelled'; c.answeredAt = now(); });
+        const c = { id: newId(), callerId: m.id, calleeId, status: 'ringing', at: now(), answeredAt: 0, seen: false };
+        st.calls.unshift(c);
+        st.calls = st.calls.slice(0, 80);
+        return c.id;
+      });
+      // Demo: the colleague replies "on the way" after a few seconds.
+      if (timers) setTimeout(() => { mutate((st) => { const c = (st.calls || []).find((x) => x.id === id); if (c && c.status === 'ringing') { c.status = 'accepted'; c.answeredAt = now(); c.seen = true; } }); }, 4000);
+      return id;
+    },
+    async answerCall(id, answer) {
+      mutate((st) => {
+        const m = needMe(st);
+        if (answer !== 'accepted' && answer !== 'rejected') throw new Error('bad answer');
+        const c = (st.calls || []).find((x) => x.id === id && x.calleeId === m.id && x.status === 'ringing');
+        if (!c) throw new Error('This call has already ended');
+        Object.assign(c, { status: answer, answeredAt: now(), seen: true });
+      });
+    },
+    async cancelCall(id) {
+      mutate((st) => {
+        const m = needMe(st);
+        const c = (st.calls || []).find((x) => x.id === id && x.callerId === m.id && x.status === 'ringing');
+        if (c) Object.assign(c, { status: 'cancelled', answeredAt: now() });
+      });
+    },
+    async expireCall(id) {
+      mutate((st) => {
+        const m = needMe(st);
+        const c = (st.calls || []).find((x) => x.id === id && x.status === 'ringing' && (x.callerId === m.id || x.calleeId === m.id));
+        if (c && now() - c.at >= RING_MS - 5000) c.status = 'missed';
+      });
+    },
+    async ackCalls(id) {
+      mutate((st) => {
+        const m = needMe(st);
+        (st.calls || []).filter((c) => c.calleeId === m.id && !c.seen && c.status !== 'ringing' && c.status !== 'accepted' && (!id || c.id === id))
+          .forEach((c) => { c.seen = true; });
+      });
+    },
+    async notifyCall() { /* no push in the demo */ },
+    async demoIncomingCall() {
+      mutate((st) => {
+        const m = needMe(st);
+        const from = st.users.find((u) => u.leader && u.id !== m.id) || st.users.find((u) => u.id !== m.id);
+        if (!from) throw new Error('Add a second person to the team first');
+        st.calls = st.calls || [];
+        st.calls.unshift({ id: newId(), callerId: from.id, calleeId: m.id, status: 'ringing', at: now(), answeredAt: 0, seen: false });
+      });
     },
 
     // ---- email ----

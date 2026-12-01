@@ -378,7 +378,7 @@ export type PushSubscriptionRow = { id: string; personId: string; endpoint: stri
 export type PushPayload = { title: string; body: string; url: string; tag: string };
 export type PushOutcome = 'ok' | 'gone' | 'error';
 export interface PushSender {
-  send(sub: PushSubscriptionRow, payload: PushPayload): Promise<PushOutcome>;
+  send(sub: PushSubscriptionRow, payload: PushPayload, opts?: { ttl?: number }): Promise<PushOutcome>;
 }
 
 export type DeliveryRecord = {

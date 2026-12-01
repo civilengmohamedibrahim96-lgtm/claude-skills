@@ -248,3 +248,41 @@ test('assets: add, rename, relink, remove', async () => {
   await layer.deleteAsset(id);
   assert.equal((await layer.loadBoard()).assets.some((x) => x.id === id), false);
 });
+
+test('leader: one at a time, admin only', async () => {
+  const l = make();
+  await l.setLeader('u2');
+  await l.setLeader('u1');
+  let b = await l.loadBoard();
+  assert.deepEqual(b.users.filter((u) => u.leader).map((u) => u.id), ['u1']);
+  assert.equal(b.users.find((u) => u.id === 'u1').hasColumn, false);          // the leader has no column
+  assert.equal(b.projects.some((p) => p.columnId === 'u1'), false);           // and no projects of their own
+  await l.setLeader(null);
+  b = await l.loadBoard();
+  assert.equal(b.users.some((u) => u.leader), false);
+});
+
+test('calls: ring, reply once, missed after the timeout and acknowledged', async () => {
+  let t = Date.UTC(2026, 11, 1, 9);
+  const l = createMockDataLayer({ storage: memStorage(), timers: false, now: () => t });
+  const id = await l.startCall('u1');
+  await assert.rejects(l.startCall('u0'), /yourself/);
+  let b = await l.loadBoard();
+  assert.deepEqual(b.calls.map((c) => [c.calleeId, c.status]), [['u1', 'ringing']]);
+  await assert.rejects(l.answerCall(id, 'accepted'), /already ended/);   // only the callee answers
+  await l.demoIncomingCall();
+  b = await l.loadBoard();
+  const inc = b.calls.find((c) => c.calleeId === 'u0');
+  await l.expireCall(inc.id);                                            // too early
+  assert.equal((await l.loadBoard()).calls.find((c) => c.id === inc.id).status, 'ringing');
+  t += 46000;
+  await l.expireCall(inc.id);
+  b = await l.loadBoard();
+  assert.deepEqual([b.calls.find((c) => c.id === inc.id).status, b.calls.find((c) => c.id === inc.id).seen], ['missed', false]);
+  await l.ackCalls(null);
+  assert.equal((await l.loadBoard()).calls.find((c) => c.id === inc.id).seen, true);
+  await l.demoIncomingCall();
+  const c2 = (await l.loadBoard()).calls.find((c) => c.calleeId === 'u0' && c.status === 'ringing');
+  await l.answerCall(c2.id, 'accepted');
+  assert.equal((await l.loadBoard()).calls.find((c) => c.id === c2.id).status, 'accepted');
+});

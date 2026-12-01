@@ -7,6 +7,7 @@ import { createWebPushSender } from '../_shared/push.ts';
 import type { WebPushLike } from '../_shared/push.ts';
 import { createSupabaseReminderRepository } from '../_shared/reminder_repo_supabase.ts';
 import { runReminders } from '../_shared/send_reminders.ts';
+import { pushCall } from '../_shared/calls.ts';
 import type { HttpRequest, HttpResponse, MailClient, NowReminderInput, ReminderMode } from '../_shared/types.ts';
 
 const fetchTransport = (r: HttpRequest): Promise<HttpResponse> =>
@@ -39,7 +40,7 @@ Deno.serve(async (req) => {
       return json(400, { error: 'bad_request' }, cors);
     }
     const mode = body?.mode;
-    if (mode !== 'due' && mode !== 'now' && mode !== 'test') return json(400, { error: 'bad_request' }, cors);
+    if (mode !== 'due' && mode !== 'now' && mode !== 'test' && mode !== 'call') return json(400, { error: 'bad_request' }, cors);
     let nowInput: NowReminderInput | null = null;
     if (mode === 'now') {
       nowInput = parseNowInput(body);
@@ -54,6 +55,31 @@ Deno.serve(async (req) => {
     }, { cron: mode === 'due', user: mode !== 'due' });
     if (auth.kind === 'denied') return json(auth.status, { error: auth.status === 401 ? 'unauthorized' : 'forbidden' }, cors);
 
+    const push = env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT
+      ? createWebPushSender(webpush as unknown as WebPushLike, {
+        subject: env.VAPID_SUBJECT,
+        publicKey: env.VAPID_PUBLIC_KEY,
+        privateKey: env.VAPID_PRIVATE_KEY,
+      })
+      : null;
+
+    if (mode === 'call') {
+      if (auth.kind !== 'user') return json(401, { error: 'unauthorized' }, cors);
+      const repo = createSupabaseReminderRepository(db);
+      const result = await pushCall({
+        getCall: async (id) => {
+          const { data, error } = await db.from('calls').select('id, caller_id, callee_id, status').eq('id', id).maybeSingle();
+          if (error) throw new Error(error.message);
+          return data ?? null;
+        },
+        listPushSubscriptions: (ids) => repo.listPushSubscriptions(ids),
+        deletePushSubscription: (endpoint) => repo.deletePushSubscription(endpoint),
+        push,
+        appUrl: env.APP_URL ?? '',
+      }, auth.person, body?.callId, body?.event);
+      return result.ok ? json(200, result, cors) : json(result.status, { error: result.error }, cors);
+    }
+
     let runMode: ReminderMode;
     if (mode === 'due') {
       runMode = { kind: 'due' };
@@ -64,14 +90,6 @@ Deno.serve(async (req) => {
     } else {
       runMode = { kind: 'test', person: auth.person };
     }
-
-    const push = env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT
-      ? createWebPushSender(webpush as unknown as WebPushLike, {
-        subject: env.VAPID_SUBJECT,
-        publicKey: env.VAPID_PUBLIC_KEY,
-        privateKey: env.VAPID_PRIVATE_KEY,
-      })
-      : null;
 
     // The app never sends email unless MAIL_SEND_ENABLED=true (reminders go by push only).
     let mail: MailClient | null = null;
