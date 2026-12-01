@@ -28,9 +28,9 @@ export function seedState(now = Date.now()) {
     meId: u0,
     // team chat: to null = everyone; chatReads[personId][thread] = last read (ms)
     messages: [
-      { id: uid('g'), from: u1, to: null, text: 'Good morning all. The Al Nakheel tender meeting moved to 1 pm.', at: now - 2 * HOUR },
-      { id: uid('g'), from: u0, to: null, text: 'Thanks Ahmed. Everyone please join.', at: now - 2 * HOUR + 5 * 60000 },
-      { id: uid('g'), from: u2, to: u0, text: 'I need your signature on the pump room BOQ before 3 pm.', at: now - 12 * 60000 },
+      { id: 'g1', from: u1, to: null, text: 'Good morning all. The Al Nakheel tender meeting moved to 1 pm.', at: now - 2 * HOUR },
+      { id: 'g2', from: u0, to: null, text: 'Thanks Ahmed. Everyone please join.', at: now - 2 * HOUR + 5 * 60000 },
+      { id: 'g3', from: u2, to: u0, text: 'I need your signature on the pump room BOQ before 3 pm.', at: now - 12 * 60000 },
     ],
     chatReads: { [u0]: { all: now - 2 * HOUR + 5 * 60000 } },
     users: [
