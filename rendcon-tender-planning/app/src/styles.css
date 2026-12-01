@@ -1065,3 +1065,7 @@ small.modal-note{display:block;color:var(--muted);font-size:12.5px;margin:2px 0 
 .mine-btn .i{width:15px;height:15px}
 @media (max-width:720px){.mine-btn span{display:none}.mine-btn{padding:0 9px}}
 .col.ro .card [data-submit],.col.ro .card [data-due]{display:none}
+.lock-btn.hint{opacity:.45}
+.lock-btn.hint:hover{opacity:1}
+.menu .note{pointer-events:none;color:var(--muted);font-size:12px;white-space:normal;line-height:1.35}
+.menu .note .i{display:none}
