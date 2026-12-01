@@ -174,7 +174,7 @@ export function createSupabaseDataLayer({
   }
 
   async function loadBoard() {
-    const [session, people, team, tags, projects, seen, reminders, deliveries, settings, runs, processed, reviews, requests, assets, calls] = await Promise.all([
+    const [session, people, team, tags, projects, seen, reminders, deliveries, settings, runs, processed, reviews, requests, assets, calls, messages, reads] = await Promise.all([
       client.auth.getSession(),
       client.from('people').select('*').eq('active', true).order('board_order'),
       client.from('tender_team').select('*').order('sort').order('name'),
@@ -190,6 +190,8 @@ export function createSupabaseDataLayer({
       client.from('access_requests').select('*').order('created_at', { ascending: false }),
       client.from('assets').select('*').order('name'),
       client.from('calls').select('*').order('created_at', { ascending: false }).limit(50),
+      client.from('messages').select('*').order('created_at', { ascending: false }).limit(400),
+      client.from('chat_reads').select('*'),
     ]);
 
     const email = session?.data?.session?.user?.email ?? '';
@@ -252,6 +254,9 @@ export function createSupabaseDataLayer({
       calls: (calls?.error ? [] : calls?.data ?? []).map((c) => ({
         id: c.id, callerId: c.caller_id, calleeId: c.callee_id, status: c.status, at: ms(c.created_at), answeredAt: ms(c.answered_at), seen: !!c.seen_at,
       })),
+      // before the chat migration runs the errors are ignored and the chat is empty
+      messages: (messages?.error ? [] : messages?.data ?? []).map((m) => ({ id: m.id, from: m.sender_id, to: m.recipient_id ?? null, text: m.body, at: ms(m.created_at) })),
+      chatReads: Object.fromEntries((reads?.error ? [] : reads?.data ?? []).map((r) => [r.thread, ms(r.read_at)])),
     };
   }
 
@@ -605,6 +610,20 @@ export function createSupabaseDataLayer({
 
     async demoIncomingCall() {
       throw new Error('Not available');
+    },
+
+    // ---- team chat ----
+    async sendMessage(to, text) {
+      return unwrap(await client.rpc('rpc_send_message', { p_to: to || null, p_body: text }));
+    },
+
+    async markChatRead(thread) {
+      unwrap(await client.rpc('rpc_mark_chat_read', { p_thread: thread }));
+    },
+
+    async notifyMessage(id) {
+      // Best effort: open tabs already got the message through realtime.
+      try { await client.functions.invoke('send-reminders', { body: { mode: 'message', messageId: id } }); } catch (_) { /* push not set up */ }
     },
 
     async updateSettings(patch) {

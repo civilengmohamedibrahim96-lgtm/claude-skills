@@ -5,9 +5,12 @@ self.addEventListener('push', (e) => {
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
   // Calls ("come to my desk") stay on screen until clicked and buzz where the device can.
   const isCall = typeof d.tag === 'string' && d.tag.startsWith('call-');
+  const isMsg = typeof d.tag === 'string' && d.tag.startsWith('msg-');
   e.waitUntil(self.registration.showNotification(d.title || 'Redcon reminder', {
     body: d.body || '', tag: d.tag || undefined, icon: '/redcon-logo.svg', data: { url: d.url || '/' },
     ...(isCall ? { requireInteraction: true, renotify: true, vibrate: [300, 150, 300, 150, 600] } : {}),
+    // chat: a newer message in the same conversation replaces the older notification, and still pings
+    ...(isMsg ? { renotify: true, vibrate: [120, 80, 120] } : {}),
   }));
 });
 self.addEventListener('notificationclick', (e) => {

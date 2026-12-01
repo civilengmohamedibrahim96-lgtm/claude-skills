@@ -3,7 +3,9 @@
 // All code runs in the main tab and paints into the widget's document, so the widget lives exactly as
 // long as the main tab does and repaints on every board refresh (live updates included).
 //
-// Model in:  paintWidget({ items, role })   items = [{ id, title, dueLabel, rel, cls, eng:{name,color}|null, mine, unread }], soonest first
+// Model in:  paintWidget({ items, role, people, missed, chat })   items = [{ id, title, dueLabel, rel, cls, eng:{name,color}|null, mine, unread }], soonest first
+//   missed = [{ id, callerId, name, time, canCall }] unacknowledged missed calls (red count on the phone button)
+//   chat   = { unread, convos:[{ id, name, first, color, all, unread, last }], messages(id) → [{ mine, who, text, time }] }
 //   role 'engineer': the person's own tenders by default, with an All switch.
 //   role 'leader':   the most urgent tenders across everyone (top URGENT_N), with an All switch.
 // Events out: onPick(id) when a box is clicked.
@@ -25,6 +27,10 @@ let alertTimer = null;
 let onPin = null;        // (personId) → pin / unpin for one-tap calling
 let onCall = null;       // (personId) → rings that person (calls.js)
 let callOpen = false;    // the people list under the phone button
+let onAck = null;        // (callId|null) → acknowledge missed call(s)
+let chatApi = null;      // { send(thread, text) → Promise<boolean>, read(thread) } (chat.js)
+let chatOpen = false;    // the chat panel
+let chatThread = null;   // open conversation: 'all' | person id | null = the list
 let opening = false;
 let onPinChange = () => {};
 let showAll = false;     // false = the role's default scope (mine / most urgent)
@@ -105,6 +111,43 @@ svg.i{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .phone{display:grid;place-items:center;width:30px;height:26px;border-radius:7px;border:0;background:#2E7D4F;color:#fff}
 .phone svg.i{width:15px;height:15px}
 .phone[aria-expanded=true]{background:#F2F2EF;color:#2E7D4F}
+.bdg{position:absolute;top:-5px;right:-6px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--danger);color:#fff;font:600 10px/16px var(--font);text-align:center;box-shadow:0 0 0 2px #161616}
+.phone,.chatb{position:relative}
+.phone.missed{background:var(--danger)}
+.chatb{display:grid;place-items:center;width:30px;height:26px;border-radius:7px;border:0;background:#2A2A29;color:#F2F2EF}
+.chatb svg.i{width:15px;height:15px}
+.chatb[aria-expanded=true]{background:#F2F2EF;color:#111}
+.chatb .bdg{background:var(--accent)}
+.cp-miss{display:flex;align-items:center;gap:8px;padding:6px 8px;background:var(--danger-soft);border-top:1px solid #F2C2BA;color:var(--danger)}
+.cp-miss:first-child{border-top:0}
+.cp-miss .cp-n{color:var(--ink)}
+.cp-miss small{color:var(--danger);font-weight:600;white-space:nowrap}
+.cp-miss button.ok{border:1px solid var(--danger);background:#fff;color:var(--danger);border-radius:7px;font-size:12px;font-weight:600;padding:3px 9px}
+.wchat{flex:1;min-height:0;margin:8px;background:#fff;border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;animation:pop .2s ease}
+.wc-list{overflow:auto}
+.wc-row{width:100%;display:flex;align-items:center;gap:8px;padding:6px 8px;border:0;border-top:1px solid var(--line);background:#fff;text-align:start}
+.wc-row:first-child{border-top:0}
+.wc-row:hover{background:var(--surface-2)}
+.wc-row .av{width:24px;height:24px;font-size:9px}
+.wc-row .av.all{background:#161616}
+.wc-b{flex:1;min-width:0;display:flex;flex-direction:column}
+.wc-b b{font-size:12.5px;font-weight:600}
+.wc-b span{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wc-row.unread .wc-b span{color:var(--ink);font-weight:500}
+.wc-n{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--accent);color:#fff;font:600 10.5px/18px var(--font);text-align:center}
+.wc-h{flex:none;display:flex;align-items:center;gap:6px;padding:5px 8px;border-bottom:1px solid var(--line)}
+.wc-h button{border:0;background:transparent;padding:2px 4px;border-radius:5px;color:var(--ink-2)}
+.wc-h button:hover{background:var(--surface-2)}
+.wc-h b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wc-h small{color:var(--muted);font-size:11px}
+.wc-msgs{flex:1;min-height:0;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:4px;background:var(--surface-2)}
+.wm{max-width:85%;align-self:flex-start;background:#fff;border:1px solid var(--line);border-radius:10px 10px 10px 3px;padding:4px 8px;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.wm.me{align-self:flex-end;background:var(--accent-soft);border-color:#F6B38A;border-radius:10px 10px 3px 10px}
+.wm i{display:block;font-style:normal;font-size:10.5px;font-weight:600;color:var(--muted)}
+.wm small{display:block;font-size:10px;color:var(--muted);text-align:end}
+.wc-f{flex:none;display:flex;gap:6px;padding:6px;border-top:1px solid var(--line)}
+.wc-f input{flex:1;min-width:0;border:1px solid var(--line-2);border-radius:7px;padding:5px 8px;font:inherit}
+.wc-f button{border:0;border-radius:7px;background:var(--accent);color:#fff;font-weight:600;font-size:12px;padding:0 10px;display:inline-flex;align-items:center;gap:4px}
 .wcall{flex:none;margin:8px 8px 0;background:#fff;border:1px solid var(--line);border-radius:10px;max-height:46vh;overflow:auto;animation:pop .2s ease}
 .cp-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-top:1px solid var(--line)}
 .cp-row:first-child{border-top:0}
@@ -178,9 +221,12 @@ function render() {
   const count = showAll || !leader() ? `${list.length} active` : `${list.length} of ${model.items.length} active`;
   const people = model.people || [];
   const pins = people.filter((u) => u.pinned);
+  const missed = model.missed || [];
   const callUI = onCall && people.length ? `<span class="pins">${pins.map((u) => `<button type="button" class="pin ${u.ringing ? 'ringing' : ''}" data-call="${esc(u.id)}" title="Call ${esc(u.name)}" aria-label="Call ${esc(u.name)}" style="background:${safeColor(u.color)}">${esc(initials(u.name))}${u.leader ? '<i class="crown">♛</i>' : ''}</button>`).join('')}</span>
-    <button type="button" class="phone" data-callmenu aria-expanded="${callOpen}" title="Call someone to your desk" aria-label="Call someone">${icon('phone')}</button>` : '';
-  bar.innerHTML = `<b>Tenders</b><span class="n">${count}</span><span class="grow"></span>${callUI}
+    <button type="button" class="phone ${missed.length ? 'missed' : ''}" data-callmenu aria-expanded="${callOpen}" title="${missed.length ? `${missed.length} missed call${missed.length > 1 ? 's' : ''}` : 'Call someone to your desk'}" aria-label="${missed.length ? `Calls, ${missed.length} missed` : 'Call someone'}">${icon(missed.length ? 'phone-x' : 'phone')}${missed.length ? `<span class="bdg">${missed.length}</span>` : ''}</button>` : '';
+  const chat = model.chat;
+  const chatUI = chatApi && chat ? `<button type="button" class="chatb" data-chatmenu aria-expanded="${chatOpen}" title="${chat.unread ? `${chat.unread} unread message${chat.unread > 1 ? 's' : ''}` : 'Team chat'}" aria-label="Team chat${chat.unread ? `, ${chat.unread} unread` : ''}">${icon('msg')}${chat.unread ? `<span class="bdg">${chat.unread > 99 ? '99+' : chat.unread}</span>` : ''}</button>` : '';
+  bar.innerHTML = `<b>Tenders</b><span class="n">${count}</span><span class="grow"></span>${callUI}${chatUI}
     <div class="seg" role="group" aria-label="Show"><button type="button" data-scope="def" aria-pressed="${!showAll}">${scopeLabel}</button><button type="button" data-scope="all" aria-pressed="${showAll}">All</button></div>
     ${pipSupported() ? `<button type="button" class="wmode" data-wmode title="${widgetMode() === 'top' ? 'Always on top of other apps. Click to let other apps cover it' : 'Other apps can cover this window. Click to keep it always on top'}" aria-label="${widgetMode() === 'top' ? 'Switch to behind other apps' : 'Switch to always on top'}">${icon('layers')}${widgetMode() === 'top' ? 'On top' : 'Behind'}</button>` : ''}
     <button type="button" class="wpin" data-wpin aria-pressed="${widgetPinned()}" title="${widgetPinned() ? 'Pinned: opens again at your first click in Redcon. Click to unpin' : 'Pin: open this window again automatically'}" aria-label="${widgetPinned() ? 'Unpin floating window' : 'Pin floating window'}">${icon('pin')}</button>`;
@@ -195,19 +241,73 @@ function render() {
   const cp = d.getElementById('wcall');
   cp.hidden = !(callOpen && onCall);
   if (callOpen && onCall) {
-    cp.innerHTML = people.length ? people.map((u) => `<div class="cp-row"><span class="av" style="background:${safeColor(u.color)}">${esc(initials(u.name))}</span>
+    const miss = missed.map((c) => `<div class="cp-miss">${icon('phone-x')}<span class="cp-n" dir="auto">${esc(c.name)}</span><small>missed ${esc(c.time)}</small>
+      ${c.canCall ? `<button type="button" class="cbtn" data-call="${esc(c.callerId)}">${icon('phone')}Call back</button>` : ''}<button type="button" class="ok" data-ackcall="${esc(c.id)}">Got it</button></div>`).join('');
+    cp.innerHTML = miss + (people.length ? people.map((u) => `<div class="cp-row"><span class="av" style="background:${safeColor(u.color)}">${esc(initials(u.name))}</span>
       <span class="cp-n" dir="auto">${esc(u.name)}${u.leader ? ' <em>Leader</em>' : ''}</span>
       <button type="button" class="star ${u.pinned ? 'on' : ''}" data-pin="${esc(u.id)}" aria-pressed="${!!u.pinned}" title="${u.pinned ? 'Unpin' : 'Pin to the top bar'}" aria-label="${u.pinned ? 'Unpin' : 'Pin'} ${esc(u.name)}">${u.pinned ? '★' : '☆'}</button>
       <button type="button" class="cbtn" data-call="${esc(u.id)}" ${u.ringing ? 'disabled' : ''}>${icon('phone')}${u.ringing ? 'Ringing' : 'Call'}</button></div>`).join('')
-      : '<div class="empty">Nobody else is on the team yet</div>';
+      : '<div class="empty">Nobody else is on the team yet</div>');
   }
+  renderChat(d);
   // Keep scroll position across live repaints.
   const g = d.getElementById('grid'), st = g.scrollTop;
+  const chatShown = !!(chatOpen && chatApi && model.chat);
+  g.hidden = chatShown;
+  d.getElementById('wfoot').hidden = chatShown;
   g.innerHTML = list.map(boxHTML).join('') || `<div class="empty">${!showAll && !leader() ? 'No active tenders assigned to you' : 'No active tenders'}</div>`;
   g.scrollTop = st;
 }
 
+function focusChat() {
+  const i = widgetOpen() && win.document.getElementById('wcIn');
+  if (i) i.focus();
+}
+
+/** The chat panel: the conversation list, or one conversation with a reply box. The reply box survives repaints. */
+function renderChat(d) {
+  const p = d.getElementById('wchat');
+  const c = model.chat;
+  p.hidden = !(chatOpen && chatApi && c);
+  if (p.hidden) return;
+  if (chatThread && !c.convos.some((x) => x.id === chatThread)) chatThread = null;
+  if (!chatThread) {
+    p.dataset.t = '';
+    p.innerHTML = `<div class="wc-list">${c.convos.map((x) => `<button type="button" class="wc-row ${x.unread ? 'unread' : ''}" data-chatopen="${esc(x.id)}">
+      ${x.all ? `<span class="av all">${icon('users')}</span>` : `<span class="av" style="background:${safeColor(x.color)}">${esc(initials(x.name))}</span>`}
+      <span class="wc-b"><b dir="auto">${esc(x.name)}</b><span dir="auto">${esc(x.last || (x.all ? 'Send a message to everyone' : 'No messages yet'))}</span></span>
+      ${x.unread ? `<span class="wc-n">${x.unread}</span>` : ''}</button>`).join('')}</div>`;
+    return;
+  }
+  const conv = c.convos.find((x) => x.id === chatThread);
+  if (p.dataset.t !== chatThread) {
+    p.dataset.t = chatThread;
+    p.innerHTML = `<div class="wc-h"><button type="button" data-chatback aria-label="All conversations">${icon('left')}</button><b dir="auto"></b><small></small></div>
+      <div class="wc-msgs" id="wcMsgs" role="log" aria-live="polite"></div>
+      <form class="wc-f" id="wcForm"><input id="wcIn" autocomplete="off" dir="auto" maxlength="4000"><button type="submit">${icon('send')}Send</button></form>`;
+  }
+  p.querySelector('.wc-h b').textContent = conv.name;
+  p.querySelector('.wc-h small').textContent = conv.all ? 'Goes to everyone' : '';
+  p.querySelector('#wcIn').placeholder = conv.all ? 'Message everyone…' : `Message ${conv.first}…`;
+  const box = p.querySelector('#wcMsgs');
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 30 || !box.childElementCount;
+  const list = c.messages(chatThread).slice(-40);
+  box.innerHTML = list.length ? list.map((m) => `<div class="wm ${m.mine ? 'me' : ''}">${conv.all && !m.mine ? `<i dir="auto">${esc(m.who)}</i>` : ''}<span dir="auto">${esc(m.text)}</span><small>${esc(m.time)}</small></div>`).join('')
+    : '<div class="empty">No messages yet. Say hello.</div>';
+  if (atEnd) box.scrollTop = box.scrollHeight;
+  if (conv.unread) chatApi.read(chatThread);
+}
+
 function bind(d) {
+  d.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'wcForm') return;
+    e.preventDefault();
+    const i = d.getElementById('wcIn');
+    const text = i.value.trim();
+    if (!text || !chatThread || !chatApi) return;
+    i.value = '';
+    if (!(await chatApi.send(chatThread, text))) i.value = text;
+  });
   d.addEventListener('click', (e) => {
     const box = e.target.closest('.box');
     if (box) {
@@ -218,7 +318,13 @@ function bind(d) {
     }
     const cb = e.target.closest('[data-call]');
     if (cb && onCall) { onCall(cb.dataset.call); callOpen = false; render(); return; }
-    if (e.target.closest('[data-callmenu]')) { callOpen = !callOpen; render(); return; }
+    if (e.target.closest('[data-callmenu]')) { callOpen = !callOpen; if (callOpen) chatOpen = false; render(); return; }
+    const ak = e.target.closest('[data-ackcall]');
+    if (ak && onAck) { onAck(ak.dataset.ackcall); return; }
+    if (e.target.closest('[data-chatmenu]')) { chatOpen = !chatOpen; if (chatOpen) callOpen = false; render(); if (chatOpen) focusChat(); return; }
+    const co = e.target.closest('[data-chatopen]');
+    if (co) { chatThread = co.dataset.chatopen; render(); focusChat(); return; }
+    if (e.target.closest('[data-chatback]')) { chatThread = null; render(); return; }
     const pn = e.target.closest('[data-pin]');
     if (pn && onPin) { onPin(pn.dataset.pin); return; }
     const m = e.target.closest('[data-scope]');
@@ -250,7 +356,7 @@ function build(w, sprite) {
   const st = d.createElement('style');
   st.textContent = CSS;
   d.head.appendChild(st);
-  d.body.innerHTML = `<div class="wbar" id="wbar"></div><div class="walert" id="walert" role="status" hidden></div><div class="wcall" id="wcall" hidden></div><main class="grid" id="grid" aria-label="Active tenders"></main><div class="foot">Click a box to open it in the Redcon tab</div>`;
+  d.body.innerHTML = `<div class="wbar" id="wbar"></div><div class="walert" id="walert" role="status" hidden></div><div class="wcall" id="wcall" hidden></div><section class="wchat" id="wchat" aria-label="Team chat" hidden></section><main class="grid" id="grid" aria-label="Active tenders"></main><div class="foot" id="wfoot">Click a box to open it in the Redcon tab</div>`;
   if (sprite) d.body.prepend(d.importNode(sprite, true));
   bind(d);
 }
@@ -321,7 +427,14 @@ async function openNow(strict = false) {
 export function closeWidget() { if (widgetOpen()) win.close(); win = null; onState(false); }
 
 /** Calls (calls.js): a phone button + pinned people in the window's top bar. */
-export function setWidgetCalls(call, pin) { onCall = call; onPin = pin; render(); }
+export function setWidgetCalls(call, pin, ack = null) { onCall = call; onPin = pin; onAck = ack; render(); }
+
+/** Team chat (chat.js): a chat button with the unread count, and a small chat panel. */
+export function setWidgetChat(api) { chatApi = api; render(); }
+/** Opens the chat panel on one conversation (from a message alert). */
+export function widgetOpenChat(thread) { chatOpen = true; callOpen = false; chatThread = thread || null; render(); focusChat(); }
+/** The kind of banner showing now (calls keep priority over message alerts). */
+export const widgetAlertKind = () => (alertData ? alertData.kind || 'info' : '');
 
 /** Repaints the widget with a new model; a no-op while it is closed. */
 export function paintWidget(m) { model = m; render(); }
