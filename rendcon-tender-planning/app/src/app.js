@@ -71,7 +71,7 @@ async function act(fn) {
     await refresh(true);
     return { ok: true, value };
   } catch (err) {
-    toast(esc(err && err.message ? err.message : 'Something went wrong'), 'x', 5000);
+    toast(esc(err && err.message ? err.message : 'Could not save the change. Check your connection and try again.'), 'x', 5000);
     await refresh(true).catch(() => {});
     return { ok: false, value: undefined };
   }
@@ -273,7 +273,7 @@ function renderBoard() {
 
 function filterLabel(id) {
   if (id.startsWith('type:')) return { txt: id === 'type:public' ? 'Public' : 'Private', dot: '' };
-  if (id.startsWith('tm:')) { const t = tenderById(id.slice(3)); return { txt: t ? firstName(t.name.replace(/^Eng\.?\s*/i, '')) : '—', dot: '' }; }
+  if (id.startsWith('tm:')) { const t = tenderById(id.slice(3)); return { txt: t ? firstName(t.name.replace(/^Eng\.?\s*/i, '')) : 'Removed member', dot: '' }; }
   if (id.startsWith('eng:')) return { txt: id === 'eng:un' ? 'Unassigned' : firstName(colName(id.slice(4)).replace(/^Eng\.?\s*/i, '')), dot: '' };
   if (id.startsWith('due:')) return { txt: 'Due: ' + ((DUE_RANGES.find((r) => r[0] === id.slice(4)) || [])[1] || ''), dot: '' };
   if (id.startsWith('st:')) { const o = statusOptions().find((x) => x[0] === id.slice(3)); return { txt: o ? o[1].label : id.slice(3), dot: '' }; }
@@ -317,7 +317,7 @@ function renderHeader() {
   if (S.mode === 'mock') {
     vb.hidden = false;
     vb.className = 'view-banner demo';
-    vb.textContent = 'Demo mode – no server connected. Changes are saved only in this browser.';
+    vb.textContent = 'Demo mode: no server connected. Changes are saved only in this browser.';
   } else vb.hidden = true;
   updateSyncMeta();
 }
@@ -811,7 +811,7 @@ function colMenu(btn, id) {
     ['Remove column', 'trash', async () => {
       if (!confirm(`Remove ${u.name}'s column? Their projects move to Unassigned. They stay on the team.`)) return;
       const r2 = await act(() => dl.setColumn(u.id, false));
-      if (r2.ok) toast('Column removed – projects moved to Unassigned');
+      if (r2.ok) toast('Column removed. Its projects moved to Unassigned.');
     }, 'danger'],
   ]);
 }
@@ -848,7 +848,7 @@ function closeModal() {
 
 function tenderOptions(sel) {
   const g = (t) => (S.tenderTeam || []).filter((x) => x.type === t).map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
-  return `<option value="">— Not set —</option><optgroup label="Private">${g('private')}</optgroup><optgroup label="Public">${g('public')}</optgroup>`;
+  return `<option value="">Not set</option><optgroup label="Private">${g('private')}</optgroup><optgroup label="Public">${g('public')}</optgroup>`;
 }
 
 function newProject(colId) {
@@ -933,7 +933,7 @@ function renderPage() {
     <div>
       <div class="panel">
         <h4>Details</h4>
-        <div class="field"><label for="pCol">Assigned to</label><select class="in" id="pCol"><option value="">— Unassigned —</option>${S.columns.filter((c) => colUser(c)).map((c) => `<option value="${c.id}" ${c.id === p.columnId ? 'selected' : ''}>${esc(colName(c.id))}</option>`).join('')}</select></div>
+        <div class="field"><label for="pCol">Assigned to</label><select class="in" id="pCol"><option value="">Unassigned</option>${S.columns.filter((c) => colUser(c)).map((c) => `<option value="${c.id}" ${c.id === p.columnId ? 'selected' : ''}>${esc(colName(c.id))}</option>`).join('')}</select></div>
         <div class="field"><label for="pStatus">Status</label><input class="in" id="pStatus" value="${esc(p.status)}" dir="auto" placeholder="Write the current status…" list="statusList"></div>
         <datalist id="statusList"><option>Reviewing documents</option><option>Site visit scheduled</option><option>Queries sent to client</option><option>Pricing in progress</option><option>Waiting supplier quotes</option><option>Ready for submission</option><option>Submitted</option></datalist>
         <div class="field due-field"><label for="pDue">Submission date</label><div style="display:flex;gap:8px;align-items:center"><input class="in" type="date" id="pDue" value="${p.due || ''}"><span class="c-rel" style="${dueStyle}">${dinfo.rel}</span></div>
@@ -1304,7 +1304,7 @@ function renderAssets() {
   const items = assetList();
   const chips = [['', 'All', all.length], ...ASSET_KINDS.filter(([k]) => counts[k]).map(([k, l]) => [k, k === 'folder' ? 'Folders' : l, counts[k]])];
   const body = !all.length
-    ? `<div class="as-empty">${assetIcon('folder', 'xl')}<h3>No assets yet</h3><p>Add the Google Drive folders and files the team uses – templates, forms, company documents. Paste the share link and give it a name.</p><button class="btn primary" data-aadd>${icon('plus')}Add asset</button></div>`
+    ? `<div class="as-empty">${assetIcon('folder', 'xl')}<h3>No assets yet</h3><p>Add the Google Drive folders and files the team uses, such as templates, forms and company documents. Paste the share link and give it a name.</p><button class="btn primary" data-aadd>${icon('plus')}Add asset</button></div>`
     : !items.length ? `<div class="as-empty"><p>Nothing matches${asQuery ? ` “${esc(asQuery)}”` : ''}.</p></div>`
       : asView === 'grid'
         ? `<div class="as-grid">${items.map((a) => { const k = assetType(a); return `<div class="as-tile" data-aid="${esc(a.id)}">
@@ -1350,7 +1350,7 @@ function renderAssets() {
 async function copyAssetLink(id) {
   const a = assetById(id);
   if (!a) return;
-  try { await navigator.clipboard.writeText(a.url); toast('Link copied', 'copy'); } catch (_) { toast('Could not copy – open the asset and copy the link from the address bar', 'x'); }
+  try { await navigator.clipboard.writeText(a.url); toast('Link copied', 'copy'); } catch (_) { toast('Could not copy. Open the asset and copy the link from the address bar.', 'x'); }
 }
 function editAsset(id) {
   const a = id ? assetById(id) : null;
@@ -1467,9 +1467,9 @@ async function syncMail() {
     const r = await dl.syncMailNow();
     toast(r.read
       ? `Email sync: <b>${r.read}</b> read · ${r.created} new · ${r.updated} updated${r.review ? ` · ${r.review} need review` : ''}`
-      : 'Inbox up to date – no new emails', 'mail', 4200);
+      : 'Inbox up to date, no new emails', 'mail', 4200);
     if (r.created && 'Notification' in window && Notification.permission === 'granted') {
-      new Notification('Rendcon – new tender' + (r.created > 1 ? 's' : ''), { body: `${r.created} new project${r.created > 1 ? 's' : ''} added to Unassigned` });
+      new Notification('Redcon: new tender' + (r.created > 1 ? 's' : ''), { body: `${r.created} new project${r.created > 1 ? 's' : ''} added to Unassigned` });
     }
   } catch (err) {
     toast(esc(err.message || 'Email sync failed'), 'x', 5000);
@@ -1574,7 +1574,7 @@ async function submitPerson(pre) {
   const u = userById(res.id);
   const nm = u ? u.name : name;
   toast(email
-    ? `<b>${esc(nm)}</b> added – they can sign in with ${esc(email.toLowerCase())} ("New here? Create an account")`
+    ? `<b>${esc(nm)}</b> added. They can sign in with ${esc(email.toLowerCase())} ("New here? Create an account")`
     : `<b>${esc(nm)}</b> added to the planning team`, 'user');
   return true;
 }
@@ -1599,7 +1599,7 @@ function renderTeamSheet() {
         <div class="acts"><button class="btn sm primary" data-approve="${esc(r.id)}">Let in</button><button class="btn ghost sm" data-dismiss="${esc(r.id)}">Dismiss</button></div></div>`).join('')}</div>
     </div>` : ''}
     <div class="team-sec">
-      <div class="sec-h"><div><h3>Planning team</h3><small>${S.users.length} engineer${S.users.length !== 1 ? 's' : ''} · drag or use the arrows to reorder – the board columns follow this order</small></div></div>
+      <div class="sec-h"><div><h3>Planning team</h3><small>${S.users.length} engineer${S.users.length !== 1 ? 's' : ''} · drag or use the arrows to reorder. The board columns follow this order.</small></div></div>
       <div class="invite-box">
         <div style="font-weight:600;margin-bottom:12px">Add a planning engineer</div>
         ${personFormHTML('t')}
@@ -1608,7 +1608,7 @@ function renderTeamSheet() {
       <div class="members">
     ${order.map((u, ix) => { const st = memberStats(u); return `<div class="member" draggable="true" data-mid="${esc(u.id)}"><span class="grip" title="Drag to reorder" aria-hidden="true">${icon('grip')}</span><span class="mv"><button class="btn ghost icon sm" data-up="${esc(u.id)}" ${ix === 0 ? 'disabled' : ''} aria-label="Move ${esc(u.name)} up" title="Move up">${icon('up1')}</button><button class="btn ghost icon sm" data-down="${esc(u.id)}" ${ix === order.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(u.name)} down" title="Move down">${icon('chev')}</button></span>${avatar(u)}
       <div class="b"><b dir="auto">${esc(u.name)} ${u.role === 'admin' ? '<span class="pill o">admin</span>' : ''}${me().id === u.id ? '<span class="pill">you</span>' : ''}</b>
-        <small>${u.email ? esc(u.email) : 'No email – not signed in'}</small>
+        <small>${u.email ? esc(u.email) : 'No email, not signed in'}</small>
         <small>${st.active} project${st.active !== 1 ? 's' : ''}${st.late ? ` · <span style="color:var(--danger)">${st.late} overdue</span>` : ''}${colOfUser(u.id) ? '' : ' · no board column'}</small></div>
       <div class="acts">
         <button class="btn ghost icon sm" data-edit="${esc(u.id)}" aria-label="Edit profile" title="Edit profile">${icon('edit')}</button>

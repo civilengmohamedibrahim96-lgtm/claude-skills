@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Redcon Tender Planning</title>
-<meta name="description" content="Tender planning board for Rendcon: assign projects to engineers, track tags, sub-tasks, links, folders and reminders, with hourly email intake.">
+<meta name="description" content="Tender planning board for Redcon: assign projects to engineers, track tags, sub-tasks, links, folders and reminders, with hourly email intake.">
 <meta name="theme-color" content="#FFFFFF">
 <link rel="icon" href="/redcon-logo.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -57,24 +57,24 @@
     <button type="button" class="vtab" data-view="wall" aria-pressed="false">Whiteboard</button>
   </nav>
   <div class="grow"></div>
-  <button class="icon-btn" id="remBtn" title="Reminders" aria-label="Reminders"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg><span class="count" id="remCount">0</span></button>
+  <button class="icon-btn" id="remBtn" title="Reminders" aria-label="Reminders"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-bell"/></svg><span class="count" id="remCount">0</span></button>
   <div class="more-wrap">
-    <button class="icon-btn" id="moreBtn" title="Email, folders, assets and team" aria-label="More" aria-expanded="false" aria-controls="morePop"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span class="mdot" id="moreDot" hidden></span></button>
+    <button class="icon-btn" id="moreBtn" title="Email, folders, assets and team" aria-label="More" aria-expanded="false" aria-controls="morePop"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg><span class="mdot" id="moreDot" hidden></span></button>
     <div class="more-pop" id="morePop" role="menu" hidden>
-      <button class="mi sync-btn" id="syncBtn" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-sync"/></svg><span>Sync email now<small class="sync-meta" id="syncMeta"></small></span></button>
-      <button class="mi" id="mailBtn" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-mail"/></svg><span>Email inbox<small id="mailSub"></small></span><i class="dot" id="mailDot"></i></button>
-      <button class="mi" id="driveBtn" role="menuitem"><svg class="i" viewBox="0 0 32 20" aria-hidden="true"><use href="#i-onedrive"/></svg><span>Tenders folder<small id="driveSub"></small></span><i class="dot" id="driveDot"></i></button>
-      <button class="mi" id="assetsBtn" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span>Assets<small>Templates on Google Drive</small></span></button>
-      <button class="mi" id="teamBtn" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span>Team<small>People and access</small></span></button>
+      <button class="mi sync-btn" id="syncBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-sync"/></svg><span>Sync email now<small class="sync-meta" id="syncMeta"></small></span></button>
+      <button class="mi" id="mailBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-mail"/></svg><span>Email inbox<small id="mailSub"></small></span><i class="dot" id="mailDot"></i></button>
+      <button class="mi" id="driveBtn" role="menuitem"><svg class="i" viewBox="0 0 32 20" aria-hidden="true" focusable="false"><use href="#i-onedrive"/></svg><span>Tenders folder<small id="driveSub"></small></span><i class="dot" id="driveDot"></i></button>
+      <button class="mi" id="assetsBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-folder"/></svg><span>Assets<small>Templates on Google Drive</small></span></button>
+      <button class="mi" id="teamBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-users"/></svg><span>Team<small>People and access</small></span></button>
     </div>
   </div>
   <button class="me-btn" id="meBtn" aria-label="Your profile"></button>
 </header>
 
 <div class="toolbar">
-  <div class="searchwrap"><div class="search sbar"><svg class="i"><use href="#i-search"/></svg><span class="qchips" id="qChips"></span><label class="sr" for="q">Search project names</label><input id="q" placeholder="Search project names…" dir="auto" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="qList"><button type="button" class="fbtn" id="fBtn" aria-expanded="false" aria-controls="fPanel"><svg class="i"><use href="#i-filter"/></svg><span>Filters</span><b id="fCount" hidden></b></button></div><div class="qlist" id="qList" role="listbox"></div><div class="fpanel" id="fPanel" role="dialog" aria-label="Filters"></div></div>
+  <div class="searchwrap"><div class="search sbar"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-search"/></svg><span class="qchips" id="qChips"></span><label class="sr" for="q">Search project names</label><input id="q" placeholder="Search project names…" dir="auto" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="qList"><button type="button" class="fbtn" id="fBtn" aria-expanded="false" aria-controls="fPanel"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-filter"/></svg><span>Filters</span><b id="fCount" hidden></b></button></div><div class="qlist" id="qList" role="listbox"></div><div class="fpanel" id="fPanel" role="dialog" aria-label="Filters"></div></div>
   <button class="btn" id="resetBtn" title="Reset the demo data" hidden>Reset demo</button>
-  <button class="btn primary" id="newBtn"><svg class="i"><use href="#i-plus"/></svg>New project</button>
+  <button class="btn primary" id="newBtn"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>New project</button>
 </div>
 
 <main class="board" id="board" aria-label="Tender board"></main>
