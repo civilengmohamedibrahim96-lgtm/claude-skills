@@ -37,8 +37,9 @@ const VIEWS = ['board', 'kanban', 'gantt', 'wall'];
 const VIEWS_KEY = 'rendcon-main-view-v1';
 let view = 'board';
 const MINE_KEY = 'rendcon-only-mine-v1';
-let onlyMine = false;
-try { onlyMine = localStorage.getItem(MINE_KEY) === '1'; } catch (_) { /* storage unavailable */ }
+// '1' = only my own column; a person id = only that column (for accounts without a column, e.g. the admin)
+let onlyMine = '';
+try { onlyMine = localStorage.getItem(MINE_KEY) || ''; if (onlyMine === '0') onlyMine = ''; } catch (_) { /* storage unavailable */ }
 try { const v = localStorage.getItem(VIEWS_KEY); if (VIEWS.includes(v)) view = v; } catch (_) { view = 'board'; }
 let ganttDone = false;
 const SORT_KEY = 'rendcon-sort-v1';
@@ -65,7 +66,13 @@ const colLocked = (id) => { const u = id ? S.users.find((x) => x.id === id) : nu
 const canEditCol = (id) => !colLocked(id || null) || canOverrideLock();
 /** "Only my column": on, and the signed-in person has a column to show */
 const myColId = () => (S.me && S.columns.some((c) => c.id === S.me.id) ? S.me.id : null);
-const mineOnly = () => onlyMine && !!myColId();
+/** the one column to show, or null for all */
+const focusColId = () => {
+  if (!onlyMine) return null;
+  if (onlyMine === '1') return myColId();
+  return S.columns.some((c) => c.id === onlyMine && colUser(c)) ? onlyMine : null;
+};
+const mineOnly = () => !!focusColId();
 const userById = (id) => S.users.find((u) => u.id === id);
 const colById = (id) => S.columns.find((c) => c.id === id);
 const colUser = (c) => c && userById(c.userId);
@@ -186,7 +193,7 @@ function statusOptions() {
 }
 /** Filters: AND across groups, OR inside a group (e.g. two engineers = either one). */
 function matches(p) {
-  if (mineOnly() && (p.columnId || null) !== myColId()) return false;
+  if (mineOnly() && (p.columnId || null) !== focusColId()) return false;
   if (filterTags.size) {
     const groups = {};
     filterTags.forEach((t) => { const g = /^(type|tm|eng|due|st):/.test(t) ? t.split(':')[0] : 'tag:' + t; (groups[g] = groups[g] || []).push(t); });
@@ -266,7 +273,8 @@ function colHTML(col, unassigned) {
   const lockTip = locked
     ? (mine ? 'Your column is locked. Click to unlock it.' : canOverrideLock() ? `${u.name}'s column is locked. You can still change it.` : `${u.name}'s column is locked. Only the admin or the team leader can change it.`)
     : 'Lock my column with a password';
-  const lockBtn = unassigned || !(locked || mine) ? ''
+  const ownerTip = `Only ${u ? u.name : ''} can lock this column, signed in as ${u ? u.email || 'their own account' : ''}. You can always edit it.`;
+  const lockBtn = unassigned ? '' : !(locked || mine) ? (canOverrideLock() ? `<button class="btn ghost icon sm lock-btn hint" data-lockinfo="${esc(u.id)}" data-nodrag title="${esc(ownerTip)}" aria-label="${esc(ownerTip)}">${icon('unlock')}</button>` : '')
     : `<button class="btn ghost icon sm lock-btn ${locked ? 'on' : ''}" data-lock="${esc(u.id)}" data-nodrag title="${esc(lockTip)}" aria-label="${esc(lockTip)}">${icon(locked ? 'lock' : 'unlock')}</button>`;
   return `<section class="col ${unassigned ? 'unassigned' : ''} ${locked ? 'locked' : ''} ${writable ? '' : 'ro'}" data-col="${esc(col ? col.id : '')}">
     <div class="col-head">
@@ -304,7 +312,7 @@ function renderBoard() {
   }
   const sl = b.scrollLeft;
   const cols = S.columns.filter((c) => colUser(c)).sort((a, b2) => S.users.indexOf(colUser(a)) - S.users.indexOf(colUser(b2)));
-  const ef = engFilters(), mo = mineOnly(), showCol = (id) => (mo ? id === myColId() : !ef.length || ef.includes(id));
+  const ef = engFilters(), mo = mineOnly(), showCol = (id) => (mo ? id === focusColId() : !ef.length || ef.includes(id));
   b.innerHTML = (showCol('un') ? colHTML(null, true) : '') + cols.filter((c) => showCol(c.id)).map((c) => colHTML(c, false)).join('') + (isAdmin() && !ef.length && !mo ? `<button class="add-col" id="addCol">${icon('plus')}Add engineer</button>` : '');
   b.scrollLeft = sl;
   renderFilters();
@@ -356,7 +364,14 @@ function renderHeader() {
   $('#remBtn').setAttribute('aria-label', `Reminders (${uc})`);
   $('#teamBtn').hidden = !isAdmin();
   const mb = $('#mineBtn');
-  if (mb) { mb.hidden = !myColId(); mb.setAttribute('aria-pressed', String(mineOnly())); mb.classList.toggle('on', mineOnly()); }
+  if (mb) {
+    const fc = focusColId(), own = !!myColId();
+    mb.hidden = !S.me || !S.columns.some((c) => colUser(c));
+    mb.setAttribute('aria-pressed', String(!!fc));
+    mb.classList.toggle('on', !!fc);
+    $('span', mb).textContent = own ? 'Only mine' : fc ? `Only ${firstName(shortName(colName(fc)))}` : 'One column';
+    mb.title = own ? 'Hide the other columns and show only yours (only on this browser)' : 'Show one engineer\'s column only (only on this browser)';
+  }
   $('#meBtn').innerHTML = avatar(S.me);
   if (calls) $('#pinBar').innerHTML = calls.pinBarHTML();
   $('#resetBtn').hidden = S.mode !== 'mock';
@@ -537,7 +552,7 @@ function wallItem(p) {
 }
 function wallHTML() {
   ensureWallFonts();
-  const cols = engineerCols().filter((c) => !mineOnly() || c.id === myColId()).map((c) => ({ name: shortName(colUser(c).name), id: c.id, locked: !!colUser(c).locked }));
+  const cols = engineerCols().filter((c) => !mineOnly() || c.id === focusColId()).map((c) => ({ name: shortName(colUser(c).name), id: c.id, locked: !!colUser(c).locked }));
   const un = S.projects.filter((p) => !p.columnId && !isSubmitted(p) && matches(p));
   if (un.length) cols.push({ name: 'Not assigned', id: null });
   const colsHTML = cols.map((c, i) => {
@@ -621,10 +636,24 @@ function openMore(open) {
 function bindViews() {
   $('#views').addEventListener('click', (e) => { const t = e.target.closest('[data-view]'); if (t) setView(t.dataset.view); });
   $('#mineBtn').addEventListener('click', () => {
-    onlyMine = !mineOnly();
-    try { localStorage.setItem(MINE_KEY, onlyMine ? '1' : '0'); } catch (_) { /* storage unavailable */ }
-    renderBoard();
-    toast(onlyMine ? 'Showing only your column. Click <b>Only mine</b> again to see everyone.' : 'Showing every column', 'user');
+    const setFocus = (v) => {
+      onlyMine = v;
+      try { localStorage.setItem(MINE_KEY, v); } catch (_) { /* storage unavailable */ }
+      renderBoard();
+    };
+    if (myColId()) {
+      setFocus(mineOnly() ? '' : '1');
+      toast(onlyMine ? 'Showing only your column. Click <b>Only mine</b> again to see everyone.' : 'Showing every column', 'user');
+      return;
+    }
+    // this account has no column of its own (the admin or the leader): pick one column to show
+    const r = $('#mineBtn').getBoundingClientRect(), fc = focusColId();
+    menu(r.left, r.bottom + 4, [
+      [`<span class="menu-note">This account (${esc(S.me.email)}) has no column. Pick one to show:</span>`, 'user', () => {}, 'note'],
+      ...engineerCols().map((c) => [esc(colUser(c).name), c.id === fc ? 'check' : 'user', () => { setFocus(c.id); toast(`Showing only <b dir="auto">${esc(colUser(c).name)}</b>'s column`, 'user'); }, c.id === fc ? 'cur' : '']),
+      ['Show every column', 'grid', () => { setFocus(''); toast('Showing every column', 'user'); }, fc ? '' : 'cur'],
+    ]);
+    $('#menu').style.minWidth = '280px';
   });
   $('#moreBtn').addEventListener('click', (e) => { e.stopPropagation(); openMore(); });
   $('#morePop').addEventListener('click', (e) => { if (e.target.closest('.mi') && !e.target.closest('#syncBtn')) openMore(false); });
@@ -755,6 +784,12 @@ function bindBoardClicks() {
     if (e.target.closest('#addCol')) { addColumn(); return; }
     const m = e.target.closest('[data-colmenu]'); if (m) { colMenu(m, m.dataset.colmenu); return; }
     const lk = e.target.closest('[data-lock]'); if (lk) { lockMenu(lk, lk.dataset.lock); return; }
+    const li = e.target.closest('[data-lockinfo]');
+    if (li) {
+      const lu = userById(li.dataset.lockinfo);
+      if (lu) toast(`<b dir="auto">${esc(lu.name)}</b>'s column is not locked. Only they can lock it: sign in as <b>${esc(lu.email || 'their own account')}</b>, then click the padlock next to the name. You (${esc(S.me.email)}) can always edit it.`, 'lock', 9000);
+      return;
+    }
     const pr = e.target.closest('[data-profile]'); if (pr) { editProfile(pr.dataset.profile); return; }
     const so = e.target.closest('[data-sort]'); if (so) { sortMenu(so, so.dataset.sort); return; }
     const lg = e.target.closest('[data-log]'); if (lg) { toggleLog(lg.dataset.log); return; }
