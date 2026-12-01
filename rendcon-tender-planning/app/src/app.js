@@ -7,6 +7,7 @@ import {
 } from './lib/util.js';
 import { KIND_LABELS, REVIEW_REASON_LABELS, OUTCOME_LABELS } from './data/contract.js';
 import { enablePush, pushSupported } from './push.js';
+import { openWidget, paintWidget, widgetAlert, widgetOpen } from './widget.js';
 
 let dl = null;
 let S = null;                       // BoardState
@@ -260,6 +261,7 @@ function renderBoard() {
     if (g2) { if (gl === null) scrollGanttToToday(g2); else { g2.scrollLeft = gl; g2.scrollTop = gt; } }
     renderFilters();
     renderHeader();
+    paintWidget(widgetModel());
     return;
   }
   const sl = b.scrollLeft;
@@ -269,6 +271,7 @@ function renderBoard() {
   b.scrollLeft = sl;
   renderFilters();
   renderHeader();
+  paintWidget(widgetModel());
 }
 
 function filterLabel(id) {
@@ -505,6 +508,47 @@ function wallHTML() {
     ${cols.length ? `<div class="wall-cols">${colsHTML}</div>` : '<div class="wempty">Add engineers to fill the board</div>'}
     <div class="wpen"><i style="background:#1F3B8C"></i><i style="background:#B42318"></i><i style="background:#1C2433"></i></div>
   </div>`;
+}
+
+/* ---------------- floating widget ---------------- */
+const widgetRel = (d) => {
+  if (!d) return { rel: '', cls: '' };
+  const n = daysUntil(d);
+  if (n < 0) return { rel: `${-n}d late`, cls: 'late' };
+  if (n === 0) return { rel: 'Today', cls: 'late' };
+  if (n === 1) return { rel: 'Tomorrow', cls: 'soon' };
+  return { rel: `in ${n}d`, cls: n <= 7 ? 'soon' : '' };
+};
+/** Active (not submitted) tenders, soonest submission first, as plain data for the widget window. */
+function widgetModel() {
+  const myCol = S.me && colOfUser(S.me.id);
+  const items = S.projects.filter((p) => !isSubmitted(p)).sort(byDue).map((p) => {
+    const eng = colUser(colById(p.columnId));
+    return {
+      id: p.id,
+      title: p.title,
+      dueLabel: p.due ? toDate(p.due).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'No date yet',
+      ...widgetRel(p.due),
+      eng: eng ? { name: eng.name, color: eng.color } : null,
+      mine: !!myCol && p.columnId === myCol.id,
+      unread: (p.mailLog || []).some((e) => e.at > (p.mailSeen || 0)),
+    };
+  });
+  return { items, role: widgetRole(myCol) };
+}
+/** Leaders (and anyone with no column of their own) watch everyone's most urgent tenders; engineers watch their own. */
+const widgetRole = (myCol) => (S.me && (S.me.role === 'leader' || !myCol) ? 'leader' : 'engineer');
+function pickFromWidget(id) {
+  if (!proj(id)) return;
+  if (location.hash === '#p/' + id) route(); else openProject(id);
+  // Chrome/Edge bring this tab forward when the click came from the floating window.
+  try { window.focus(); } catch (_) { /* browser refused */ }
+}
+async function toggleWidget() {
+  const kind = await openWidget(widgetModel(), pickFromWidget, (on) => $('#widgetBtn').setAttribute('aria-pressed', String(on)));
+  if (kind === 'blocked') toast('The browser blocked the floating window. Allow pop-ups for this site and try again.', 'x', 6000);
+  else if (kind === 'popup') toast('Floating window opened. It closes when this tab closes.', 'pip', 5000);
+  else toast('Floating window opened. It stays on top of other apps and closes when this tab closes.', 'pip', 5000);
 }
 
 function openMore(open) {
@@ -1828,6 +1872,7 @@ function bindStatic() {
   bindViews();
   $('#mailBtn').onclick = () => sheet('mailSheet');
   $('#remBtn').onclick = () => sheet('remSheet');
+  $('#widgetBtn').onclick = toggleWidget;
   $('#assetsBtn').onclick = openAssets;
   $('#teamBtn').onclick = () => sheet('teamSheet');
   $('#driveBtn').onclick = folderSettings;
@@ -1866,7 +1911,11 @@ export async function startApp(layer) {
     bound = true;
     bindStatic();
     dl.subscribe((evt) => {
-      if (evt.type === 'FIRED' && evt.record) notify(evt.record.title, evt.record.body);
+      if (evt.type === 'FIRED' && evt.record) {
+        notify(evt.record.title, evt.record.body);
+        const pid = evt.record.projectId;
+        if (widgetOpen()) widgetAlert({ title: evt.record.title, body: evt.record.body, action: pid ? 'Open' : '', onAction: () => pickFromWidget(pid) });
+      }
       scheduleRefresh();
     });
     setInterval(() => { if (S) updateSyncMeta(); }, 30000);
