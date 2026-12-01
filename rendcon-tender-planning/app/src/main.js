@@ -2,6 +2,9 @@ import './styles.css';
 import { createDataLayer } from './data/index.js';
 import { startApp } from './app.js';
 import { showAuth, showNotMember } from './auth.js';
+import { watchPasswordFields } from './lib/pweye.js';
+
+watchPasswordFields();
 
 const dl = await createDataLayer();
 dl.onAuthChange((ev) => {

@@ -174,7 +174,7 @@ export function createSupabaseDataLayer({
   }
 
   async function loadBoard() {
-    const [session, people, team, tags, projects, seen, reminders, deliveries, settings, runs, processed, reviews, requests, assets, calls, messages, reads] = await Promise.all([
+    const [session, people, team, tags, projects, seen, reminders, deliveries, settings, runs, processed, reviews, requests, assets, calls, messages, reads, locks] = await Promise.all([
       client.auth.getSession(),
       client.from('people').select('*').eq('active', true).order('board_order'),
       client.from('tender_team').select('*').order('sort').order('name'),
@@ -192,6 +192,7 @@ export function createSupabaseDataLayer({
       client.from('calls').select('*').order('created_at', { ascending: false }).limit(50),
       client.from('messages').select('*').order('created_at', { ascending: false }).limit(400),
       client.from('chat_reads').select('*'),
+      client.from('column_locks').select('person_id, locked, has_password'),
     ]);
 
     const email = session?.data?.session?.user?.email ?? '';
@@ -200,6 +201,8 @@ export function createSupabaseDataLayer({
     const meDb = lower ? peopleRows.find((p) => (p.email ?? '').toLowerCase() === lower) ?? null : null;
     meRow = meDb ? { id: meDb.id, name: meDb.name } : null;
 
+    // before the column-lock migration runs the error is ignored and nothing is locked
+    const lockMap = new Map((locks?.error ? [] : locks?.data ?? []).map((l) => [l.person_id, l]));
     const users = peopleRows.map((p) => ({
       id: p.id,
       name: p.name,
@@ -211,6 +214,8 @@ export function createSupabaseDataLayer({
       hasColumn: p.has_column,
       order: p.board_order,
       leader: !!p.is_leader,
+      locked: !!lockMap.get(p.id)?.locked,
+      lockHasPw: !!lockMap.get(p.id)?.has_password,
     }));
 
     const seenMap = new Map((unwrap(seen) ?? []).map((s) => [s.project_id, ms(s.seen_at)]));
@@ -576,6 +581,19 @@ export function createSupabaseDataLayer({
 
     async deleteAsset(id) {
       unwrap(await client.from('assets').delete().eq('id', id));
+    },
+
+    // ---- column lock (the password is checked and hashed in the database; never stored here) ----
+    async lockColumn(newPassword = null) {
+      unwrap(await client.rpc('rpc_lock_column', { p_new_password: newPassword ?? null }));
+    },
+
+    async unlockColumn(personId, password = null) {
+      return unwrap(await client.rpc('rpc_unlock_column', { p_person: personId, p_password: password ?? null }));
+    },
+
+    async resetColumnLock(personId) {
+      unwrap(await client.rpc('rpc_reset_column_lock', { p_person: personId }));
     },
 
     // ---- leader + calls ----

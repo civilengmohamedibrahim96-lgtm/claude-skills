@@ -7,7 +7,7 @@
  * @typedef {'new_project'|'update'|'postponed'|'queries_answers'|'queries_sent'|'offer_submitted'|'extension_requested'|'reply_or_follow_up'} MailKind
  *
  * @typedef {{browser:boolean, email:boolean}} Prefs
- * @typedef {{id:string, name:string, email:string, role:'admin'|'engineer', color:string, status:'active', prefs:Prefs, hasColumn:boolean, order:number, leader:boolean}} User   // leader: the team leader (at most one)
+ * @typedef {{id:string, name:string, email:string, role:'admin'|'engineer', color:string, status:'active', prefs:Prefs, hasColumn:boolean, order:number, leader:boolean, locked:boolean, lockHasPw:boolean}} User   // leader: the team leader (at most one); locked: their column is locked (only admin + leader can change it); lockHasPw: a lock password is set
  * @typedef {'ringing'|'accepted'|'rejected'|'missed'|'cancelled'} CallStatus   // accepted = "on the way"; missed = no reply in time
  * @typedef {{id:string, callerId:string, calleeId:string, status:CallStatus, at:number, answeredAt:number, seen:boolean}} Call   // seen: the callee acknowledged it
  * @typedef {{id:string, from:string, to:string|null, text:string, at:number}} Message   // to: null = to everyone on the team
@@ -101,6 +101,10 @@ export const DATA_LAYER_METHODS = [
   'expireCall',            // (id) → void               ringing for RING_MS without a reply → 'missed'
   'ackCalls',              // (id|null) → void          callee has seen the missed call(s); null = all
   'notifyCall',            // (id, 'ring'|'missed') → void   best effort: push to the callee's devices when their tab is closed
+  // column lock
+  'lockColumn',            // (newPassword|null) → void   own column; a password is needed the first time (4–72 chars) or to change it while unlocked
+  'unlockColumn',          // (personId, password|null) → 'ok'|'wrong'|'wait'   owner needs the password; admin + leader do not; 'wait' after 5 wrong tries (5 min)
+  'resetColumnLock',       // (personId) → void   (admin or leader) forgotten password: unlock and clear it
   // team chat
   'sendMessage',           // (to:string|null, text) → id   to null = everyone; text trimmed, 1–4000 characters
   'markChatRead',          // (thread:'all'|personId) → void

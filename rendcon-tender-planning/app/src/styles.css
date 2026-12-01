@@ -1031,3 +1031,37 @@ body.ringing .appbar,body.ringing .toolbar,body.ringing .board{animation:callSha
   .ch-comp .btn span{display:none}
 }
 @media (prefers-reduced-motion:reduce){.call-btn.has-missed{animation:none}}
+
+/* ---------- show / hide password ---------- */
+.pw-wrap{position:relative;display:block}
+.pw-wrap>input{width:100%;padding-right:42px}
+.pw-eye{position:absolute;top:50%;right:4px;transform:translateY(-50%);width:34px;height:30px;display:grid;place-items:center;border:0;border-radius:7px;background:transparent;color:var(--muted);cursor:pointer}
+.pw-eye:hover{color:var(--ink);background:var(--surface-3)}
+.pw-eye:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pw-eye[aria-pressed="true"]{color:var(--accent-2)}
+
+/* ---------- column lock ---------- */
+.lock-btn{color:var(--muted)}
+.lock-btn:hover{color:var(--ink)}
+.lock-btn.on{color:var(--accent-2);background:var(--accent-soft)}
+.col.locked .col-head{background:repeating-linear-gradient(135deg,transparent 0 10px,rgba(17,17,17,.025) 10px 20px)}
+.col.ro .card{cursor:pointer}
+.lock-note{display:flex;align-items:center;justify-content:center;gap:6px;height:32px;font-size:12.5px;color:var(--muted);border:1px dashed var(--line);border-radius:9px}
+.lock-note .i{width:14px;height:14px}
+.lock-banner{display:flex;align-items:center;gap:10px;margin:12px 24px 0;padding:10px 14px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--ink-2);font-size:13.5px}
+.lock-banner .i{flex:none;color:var(--accent-2)}
+#page.ro .page-body>div:first-child :disabled{opacity:.7;cursor:not-allowed}
+.modal-note{margin:0 0 12px;color:var(--ink-2);font-size:13.5px;line-height:1.5}
+small.modal-note{display:block;color:var(--muted);font-size:12.5px;margin:2px 0 6px}
+.lk-form .row{margin-bottom:10px}
+.wlock{display:inline-flex;vertical-align:middle;margin-left:6px;opacity:.75}
+.wlock .i{width:.7em;height:.7em}
+
+/* ---------- only my column ---------- */
+.mine-btn{display:inline-flex;align-items:center;gap:6px;height:36px;margin-left:8px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink-2);font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background .18s,color .18s,border-color .18s}
+.mine-btn[hidden]{display:none}
+.mine-btn:hover{color:var(--ink);background:var(--surface-2)}
+.mine-btn.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.mine-btn .i{width:15px;height:15px}
+@media (max-width:720px){.mine-btn span{display:none}.mine-btn{padding:0 9px}}
+.col.ro .card [data-submit],.col.ro .card [data-due]{display:none}
