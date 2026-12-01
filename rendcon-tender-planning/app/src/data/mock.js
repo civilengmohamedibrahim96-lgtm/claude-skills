@@ -67,6 +67,10 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     const g = st.reminders.find((x) => x.id === id);
     return g ? { list: st.reminders, r: g } : null;
   };
+  const markRead = (st, personId, thread) => {
+    st.chatReads = st.chatReads || {};
+    st.chatReads[personId] = { ...(st.chatReads[personId] || {}), [thread]: now() };
+  };
   const sys = (text) => ({ id: newId(), who: 'System', text, at: now(), sys: true });
   const touch = (st, p) => { p.updatedAt = now(); p.updatedBy = (me(st) || {}).name || 'email'; };
   const resolveRecipients = (st, to, p) => {
@@ -114,6 +118,8 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
       folders: { root: st.folders.root || '' },
       assets: (st.assets || []).map((a) => ({ id: a.id, name: a.name, url: a.url, kind: a.kind || 'auto', note: a.note || '', updatedAt: a.updatedAt || 0, updatedBy: a.updatedBy || '' }))
         .sort((a, b) => a.name.localeCompare(b.name)),
+      messages: m ? (st.messages || []).filter((x) => x.to === null || x.to === m.id || x.from === m.id).slice().sort((a, b) => b.at - a.at).slice(0, 400).map((x) => ({ ...x })) : [],
+      chatReads: m ? { ...((st.chatReads || {})[m.id] || {}) } : {},
       calls: m ? (st.calls || []).filter((c) => c.callerId === m.id || c.calleeId === m.id).slice().sort((a, b) => b.at - a.at).slice(0, 50).map((c) => ({ ...c })) : [],
       accessRequests: m && m.role === 'admin' ? (st.accessRequests || []).slice().sort((a, b) => b.at - a.at).map((r) => ({ ...r })) : [],
     };
@@ -556,6 +562,38 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
         st.calls.unshift({ id: newId(), callerId: from.id, calleeId: m.id, status: 'ringing', at: now(), answeredAt: 0, seen: false });
       });
     },
+
+    // ---- team chat ----
+    async sendMessage(to, text) {
+      const body = String(text || '').trim();
+      const id = mutate((st) => {
+        const m = needMe(st);
+        if (!body) throw new Error('Write a message first');
+        if (body.length > 4000) throw new Error('That message is too long (4000 characters at most)');
+        if (to === m.id) throw new Error('You cannot message yourself');
+        if (to && !st.users.some((u) => u.id === to)) throw new Error('That person is not on the team');
+        st.messages = st.messages || [];
+        const msg = { id: newId(), from: m.id, to: to || null, text: body, at: now() };
+        st.messages.push(msg);
+        st.messages = st.messages.slice(-500);
+        markRead(st, m.id, to || 'all');
+        return msg.id;
+      });
+      // Demo: a colleague answers after a few seconds.
+      if (timers) setTimeout(() => {
+        mutate((st) => {
+          const m = me(st);
+          const from = to || (st.users.find((u) => u.id !== (m || {}).id) || {}).id;
+          if (!m || !from) return;
+          st.messages.push({ id: newId(), from, to: to ? m.id : null, text: to ? 'Okay, on it 👍' : 'Noted, thanks.', at: now() });
+        });
+      }, 3500);
+      return id;
+    },
+    async markChatRead(thread) {
+      mutate((st) => { markRead(st, needMe(st).id, thread); });
+    },
+    async notifyMessage() { /* no push in the demo */ },
 
     // ---- email ----
     async syncMailNow() {

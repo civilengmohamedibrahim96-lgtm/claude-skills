@@ -20,7 +20,7 @@ const TABLES = [
   'mail_events', 'links', 'comments', 'date_changes', 'project_seen',
   'review_queue', 'processed_messages', 'match_examples', 'mail_runs',
   'reminders', 'reminder_deliveries', 'push_subscriptions', 'settings',
-  'access_requests', 'assets', 'calls',
+  'access_requests', 'assets', 'calls', 'messages', 'chat_reads',
 ];
 
 // Shared-database state built in before(); tests run in declaration order.
@@ -392,4 +392,29 @@ test('17. calls: ring, reply once, private to the two people, missed after the t
   await as(ENGINEER, 'authenticated', () => db.query('select public.rpc_ack_calls($1)', [old.id]));
   row = await one('select status, seen_at is not null as seen from public.calls where id = $1', [old.id]);
   assert.equal(row.seen, true);
+});
+
+test('18. chat: one-to-one is private, everyone sees team messages, unread marks are per person', async () => {
+  await db.query(`insert into public.people (name, email, role) values ('Eng Two', 'two@redcon.example', 'engineer')`);
+  const TWO = 'two@redcon.example';
+  const dm = await as(ADMIN, 'authenticated', () => one<{ id: string }>('select public.rpc_send_message($1, $2) as id', [engineerId, '  Come see the BOQ  ']));
+  await as(ENGINEER, 'authenticated', () => db.query('select public.rpc_send_message(null, $1)', ['Leaving at 5 today']));
+  await assert.rejects(as(ADMIN, 'authenticated', () => db.query('select public.rpc_send_message($1, $2)', [adminId, 'hi'])), /yourself/);
+  await assert.rejects(as(ADMIN, 'authenticated', () => db.query('select public.rpc_send_message(null, $1)', ['   '])), /Write a message/);
+  await assert.rejects(as(OUTSIDER, 'authenticated', () => db.query('select public.rpc_send_message(null, $1)', ['hi'])), /not on the team/);
+  await assert.rejects(as(ENGINEER, 'authenticated', () =>
+    db.query(`insert into public.messages (sender_id, body) values ($1, 'x')`, [engineerId])), /permission denied/);
+  assert.equal((await one<{ body: string }>('select body from public.messages where id = $1', [dm.id])).body, 'Come see the BOQ');
+  const count = (email: string) => as(email, 'authenticated', () => one<{ n: number }>('select count(*)::int as n from public.messages'));
+  assert.equal((await count(ADMIN)).n, 2);
+  assert.equal((await count(ENGINEER)).n, 2);
+  assert.equal((await count(TWO)).n, 1);          // only the message to everyone
+  assert.equal((await count(OUTSIDER)).n, 0);
+  // sending marks your own conversation read; reading marks only your row
+  const reads = (email: string) => as(email, 'authenticated', () => db.query<{ thread: string }>('select thread from public.chat_reads order by thread'));
+  assert.deepEqual((await reads(ENGINEER)).rows.map((r) => r.thread), ['all']);
+  await as(ENGINEER, 'authenticated', () => db.query('select public.rpc_mark_chat_read($1)', [adminId]));
+  assert.deepEqual((await reads(ENGINEER)).rows.map((r) => r.thread).sort(), [adminId, 'all'].sort());
+  assert.deepEqual((await reads(TWO)).rows, []);
+  await assert.rejects(as(ENGINEER, 'authenticated', () => db.query('select public.rpc_mark_chat_read($1)', ['drop table'])), /bad conversation/);
 });

@@ -156,6 +156,8 @@ function boardTables() {
     access_requests: ok([{ id: 'ar1', email: 'new@outside.example', created_at: '2026-11-26T10:00:00Z' }]),
     assets: ok([{ id: 'a1', name: 'Templates', url: 'https://drive.google.com/drive/folders/1x', kind: 'auto', note: '', updated_by: 'Mina', updated_at: '2026-11-29T10:00:00Z' }]),
     calls: ok([{ id: 'c1', caller_id: 'u2', callee_id: 'u1', status: 'missed', created_at: '2026-11-30T09:00:00Z', answered_at: null, seen_at: null }]),
+    messages: ok([{ id: 'g2', sender_id: 'u1', recipient_id: null, body: 'All: meeting at 1', created_at: '2026-11-30T10:00:00Z' }, { id: 'g1', sender_id: 'u2', recipient_id: 'u1', body: 'Sign the BOQ', created_at: '2026-11-30T09:30:00Z' }]),
+    chat_reads: ok([{ person_id: 'u1', thread: 'all', read_at: '2026-11-30T10:00:00Z' }]),
   };
 }
 
@@ -244,6 +246,11 @@ test('loadBoard maps hand-made rows to the exact BoardState', async () => {
     accessRequests: [{ id: 'ar1', email: 'new@outside.example', at: t('2026-11-26T10:00:00Z') }],
     assets: [{ id: 'a1', name: 'Templates', url: 'https://drive.google.com/drive/folders/1x', kind: 'auto', note: '', updatedAt: t('2026-11-29T10:00:00Z'), updatedBy: 'Mina' }],
     calls: [{ id: 'c1', callerId: 'u2', calleeId: 'u1', status: 'missed', at: t('2026-11-30T09:00:00Z'), answeredAt: 0, seen: false }],
+    messages: [
+      { id: 'g2', from: 'u1', to: null, text: 'All: meeting at 1', at: t('2026-11-30T10:00:00Z') },
+      { id: 'g1', from: 'u2', to: 'u1', text: 'Sign the BOQ', at: t('2026-11-30T09:30:00Z') },
+    ],
+    chatReads: { all: t('2026-11-30T10:00:00Z') },
   });
 });
 
@@ -547,4 +554,21 @@ test('calls: rpc names and arguments; a missing calls table loads as no calls', 
   ]);
   const { layer: l2 } = make({ session: { user: { email: 'mina@redcon.com' } }, tables: { ...boardTables(), calls: fail('relation "public.calls" does not exist') } });
   assert.deepEqual((await l2.loadBoard()).calls, []);
+});
+
+test('chat: rpc names and arguments, push call; missing chat tables load as an empty chat', async () => {
+  const { layer, client } = make({ session: { user: { email: 'mina@redcon.com' } }, rpcs: { rpc_send_message: ok('g9') } });
+  assert.equal(await layer.sendMessage('u2', 'hi'), 'g9');
+  assert.equal(await layer.sendMessage(null, 'all'), 'g9');
+  await layer.markChatRead('all');
+  await layer.notifyMessage('g9');
+  assert.deepEqual(client.log.invoke.at(-1), { name: 'send-reminders', opts: { body: { mode: 'message', messageId: 'g9' } } });
+  assert.deepEqual(client.log.rpc.map((c) => [c.fn, c.args]), [
+    ['rpc_send_message', { p_to: 'u2', p_body: 'hi' }],
+    ['rpc_send_message', { p_to: null, p_body: 'all' }],
+    ['rpc_mark_chat_read', { p_thread: 'all' }],
+  ]);
+  const { layer: l2 } = make({ session: { user: { email: 'mina@redcon.com' } }, tables: { ...boardTables(), messages: fail('relation "public.messages" does not exist'), chat_reads: fail('relation "public.chat_reads" does not exist') } });
+  const b = await l2.loadBoard();
+  assert.deepEqual([b.messages, b.chatReads], [[], {}]);
 });

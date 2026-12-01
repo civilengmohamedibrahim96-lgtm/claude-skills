@@ -8,6 +8,7 @@ import type { WebPushLike } from '../_shared/push.ts';
 import { createSupabaseReminderRepository } from '../_shared/reminder_repo_supabase.ts';
 import { runReminders } from '../_shared/send_reminders.ts';
 import { pushCall } from '../_shared/calls.ts';
+import { pushMessage } from '../_shared/messages.ts';
 import type { HttpRequest, HttpResponse, MailClient, NowReminderInput, ReminderMode } from '../_shared/types.ts';
 
 const fetchTransport = (r: HttpRequest): Promise<HttpResponse> =>
@@ -40,7 +41,7 @@ Deno.serve(async (req) => {
       return json(400, { error: 'bad_request' }, cors);
     }
     const mode = body?.mode;
-    if (mode !== 'due' && mode !== 'now' && mode !== 'test' && mode !== 'call') return json(400, { error: 'bad_request' }, cors);
+    if (mode !== 'due' && mode !== 'now' && mode !== 'test' && mode !== 'call' && mode !== 'message') return json(400, { error: 'bad_request' }, cors);
     let nowInput: NowReminderInput | null = null;
     if (mode === 'now') {
       nowInput = parseNowInput(body);
@@ -77,6 +78,24 @@ Deno.serve(async (req) => {
         push,
         appUrl: env.APP_URL ?? '',
       }, auth.person, body?.callId, body?.event);
+      return result.ok ? json(200, result, cors) : json(result.status, { error: result.error }, cors);
+    }
+
+    if (mode === 'message') {
+      if (auth.kind !== 'user') return json(401, { error: 'unauthorized' }, cors);
+      const repo = createSupabaseReminderRepository(db);
+      const result = await pushMessage({
+        getMessage: async (id) => {
+          const { data, error } = await db.from('messages').select('id, sender_id, recipient_id, body').eq('id', id).maybeSingle();
+          if (error) throw new Error(error.message);
+          return data ?? null;
+        },
+        listPeople: () => repo.listPeople(),
+        listPushSubscriptions: (ids) => repo.listPushSubscriptions(ids),
+        deletePushSubscription: (endpoint) => repo.deletePushSubscription(endpoint),
+        push,
+        appUrl: env.APP_URL ?? '',
+      }, auth.person, body?.messageId);
       return result.ok ? json(200, result, cors) : json(result.status, { error: result.error }, cors);
     }
 

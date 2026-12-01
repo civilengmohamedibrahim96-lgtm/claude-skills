@@ -286,3 +286,25 @@ test('calls: ring, reply once, missed after the timeout and acknowledged', async
   await l.answerCall(c2.id, 'accepted');
   assert.equal((await l.loadBoard()).calls.find((c) => c.id === c2.id).status, 'accepted');
 });
+
+test('chat: one-to-one and to everyone, private, unread marks per person', async () => {
+  let t = Date.UTC(2026, 11, 1, 9);
+  const l = createMockDataLayer({ storage: memStorage(), timers: false, now: () => t });
+  let b = await l.loadBoard();
+  const before = b.messages.length;
+  t += 1000;
+  const id = await l.sendMessage('u1', '  Come see the BOQ ');
+  t += 1000;
+  await l.sendMessage(null, 'Leaving at 5');
+  await assert.rejects(l.sendMessage('u0', 'hi'), /yourself/);
+  await assert.rejects(l.sendMessage(null, '   '), /Write a message/);
+  await assert.rejects(l.sendMessage('nobody', 'hi'), /not on the team/);
+  b = await l.loadBoard();
+  assert.equal(b.messages.length, before + 2);
+  assert.deepEqual(b.messages.slice(0, 2).map((m) => [m.to, m.text]), [[null, 'Leaving at 5'], ['u1', 'Come see the BOQ']]);
+  assert.equal(b.messages[1].id, id);
+  assert.equal(b.chatReads.all, t);
+  t += 1000;
+  await l.markChatRead('u2');
+  assert.equal((await l.loadBoard()).chatReads.u2, t);
+});
