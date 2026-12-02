@@ -9,6 +9,7 @@ import { KIND_LABELS, REVIEW_REASON_LABELS, OUTCOME_LABELS } from './data/contra
 import { enablePush, pushSupported } from './push.js';
 import { createCalls } from './calls.js';
 import { createChat } from './chat.js';
+import { glidePill, stage, bindTips, watchBadges } from './motion.js';
 import { openWidget, paintWidget, widgetAlert, widgetOpen, clearWidgetPin, widgetMode, onWidgetMode } from './widget.js';
 
 let dl = null;
@@ -42,6 +43,7 @@ let onlyMine = '';
 try { onlyMine = localStorage.getItem(MINE_KEY) || ''; if (onlyMine === '0') onlyMine = ''; } catch (_) { /* storage unavailable */ }
 try { const v = localStorage.getItem(VIEWS_KEY); if (VIEWS.includes(v)) view = v; } catch (_) { view = 'board'; }
 let ganttDone = false;
+let enterNext = true;               // the next renderBoard plays the entrance (first load, view switch)
 const SORT_KEY = 'rendcon-sort-v1';
 const FOLD_KEY = 'rendcon-subfold-v1';
 let openFolds = new Set();
@@ -102,12 +104,39 @@ async function act(fn) {
 }
 
 /* ---------------- toasts & notifications ---------------- */
-function toast(html, ico = 'check', ms = 3200) {
+function toast(html, ico = 'check', ms = 3200, undo = null) {
   const t = document.createElement('div');
-  t.className = 'toast';
-  t.innerHTML = `<span class="ti">${icon(ico)}</span><span>${html}</span>`;
+  t.className = 'toast' + (undo ? ' has-undo' : '');
+  if (undo) ms = Math.max(ms, 6000);
+  t.innerHTML = `<span class="ti">${icon(ico)}</span><span>${html}</span>${undo ? `<button type="button" class="t-undo">Undo</button><i class="t-time" style="animation-duration:${ms}ms"></i>` : ''}`;
   $('#toasts').appendChild(t);
-  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, ms);
+  const close = () => { if (t.classList.contains('out')) return; t.classList.add('out'); setTimeout(() => t.remove(), 300); };
+  let timer = setTimeout(close, ms);
+  if (undo) {
+    // hovering holds the toast open, so there is time to reach Undo
+    t.addEventListener('pointerenter', () => { clearTimeout(timer); t.classList.add('hold'); });
+    t.addEventListener('pointerleave', () => { t.classList.remove('hold'); timer = setTimeout(close, 2500); });
+    $('.t-undo', t).addEventListener('click', async () => {
+      clearTimeout(timer);
+      close();
+      const r = await undo();
+      if (!r || r.ok !== false) toast('Undone', 'left', 2200);
+    }, { once: true });
+  }
+}
+/** Remembers where a project is now, and returns an undo that puts it back (column, order, submitted, postponed). */
+function snapshot(id) {
+  const p = proj(id);
+  if (!p) return null;
+  const col = p.columnId || null, order = S.projects.filter((x) => (x.columnId || null) === col).sort((a, b2) => a.pos - b2.pos).map((x) => x.id);
+  const sub = isSubmitted(p), pp = p.tags.includes('pp');
+  return () => act(async () => {
+    const now = proj(id);
+    if (!now) return;
+    if ((now.columnId || null) !== col) await dl.moveProject(id, col, order.filter((x) => x === id || proj(x)));
+    if (isSubmitted(now) !== sub) await dl.toggleTag(id, 'sub', sub);
+    if (now.tags.includes('pp') !== pp) await dl.toggleTag(id, 'pp', pp);
+  });
 }
 function notify(title, body) {
   toast(`<b>${esc(title)}</b><br><span dir="auto">${esc(body)}</span>`, 'bell', 7000);
@@ -281,7 +310,7 @@ function colHTML(col, unassigned) {
       ${unassigned ? `<div class="col-who"><div class="avatar">${icon('mail')}</div><div class="col-title"><span>Unassigned projects</span><small>New jobs land here${workload(items)}</small></div></div>`
         : `<${canEdit ? 'button' : 'div'} class="col-who" ${canEdit ? `data-profile="${esc(u.id)}" title="Edit ${esc(u.name)}'s profile"` : ''}>${avatar(u)}<div class="col-title"><span dir="auto">${esc(u.name)}${u.leader ? `<i class="lead-crown" title="Team leader">${icon('crown')}</i>` : ''}</span><small>${items.length} project${items.length === 1 ? '' : 's'}${workload(items)}${canEdit ? `<span class="edit-hint">${icon('edit')}</span>` : ''}</small></div></${canEdit ? 'button' : 'div'}>`}
       ${lockBtn}
-      <span class="col-count">${shown.length}</span>
+      <span class="col-count" data-count="${shown.length}">${shown.length}</span>
       ${unassigned || !isAdmin() ? '' : `<button class="btn ghost icon sm" data-colmenu="${esc(col.id)}" aria-label="Column options">${icon('dots')}</button>`}
     </div>
     <div class="col-sort"><button class="sort-btn" data-sort="${esc(sk)}" title="Sort this column">${icon('sort')}<span>${SORTS[skey][1]}</span>${icon('chev', 'chev')}</button></div>
@@ -308,6 +337,7 @@ function renderBoard() {
     renderFilters();
     renderHeader();
     paintWidget(widgetModel());
+    settle(b);
     return;
   }
   const sl = b.scrollLeft;
@@ -318,6 +348,13 @@ function renderBoard() {
   renderFilters();
   renderHeader();
   paintWidget(widgetModel());
+  settle(b);
+}
+/** After a repaint: play the entrance once (first load, view switch), and keep the tab pill under the active view. */
+function settle(b) {
+  stage(b, enterNext);
+  enterNext = false;
+  glidePill($('#views'));
 }
 
 function filterLabel(id) {
@@ -403,6 +440,7 @@ const filteringNow = () => !!(query || filterTags.size);
 function setView(v) {
   if (!VIEWS.includes(v) || v === view) return;
   view = v;
+  enterNext = true;
   try { localStorage.setItem(VIEWS_KEY, v); } catch (_) { /* storage unavailable */ }
   $board().scrollTop = 0;
   $board().scrollLeft = 0;
@@ -440,7 +478,7 @@ function kanbanHTML() {
   return KSTAGES.map(([k, label, hint, color]) => {
     const all = groups[k], shown = k === 'sub' ? all.slice(0, 30) : all;
     return `<section class="kcol" data-stage="${k}">
-      <div class="kcol-h"><i style="background:${color}"></i><div>${esc(label)}<small>${esc(hint)}</small></div><span class="col-count">${all.length}</span></div>
+      <div class="kcol-h"><i style="background:${color}"></i><div>${esc(label)}<small>${esc(hint)}</small></div><span class="col-count" data-count="${all.length}">${all.length}</span></div>
       <div class="klist">${shown.map(kcardHTML).join('') || '<div class="kempty">Nothing here</div>'}${all.length > shown.length ? `<div class="kempty">+ ${all.length - shown.length} older</div>` : ''}</div>
     </section>`;
   }).join('');
@@ -455,17 +493,18 @@ async function kanbanDrop(id, stage, x, y) {
   const hasSub = isSubmitted(p), hasPp = p.tags.includes('pp');
   const clear = async () => { if (hasSub) await dl.toggleTag(id, 'sub', false); if (hasPp) await dl.toggleTag(id, 'pp', false); };
   const t = `<b dir="auto">${esc(p.title)}</b>`;
-  if (stage === 'sub') { const r = await act(async () => { if (hasPp) await dl.toggleTag(id, 'pp', false); await dl.toggleTag(id, 'sub', true); }); if (r.ok) toast(`${t} marked as submitted`); return; }
-  if (stage === 'pp') { const r = await act(async () => { if (hasSub) await dl.toggleTag(id, 'sub', false); await dl.toggleTag(id, 'pp', true); }); if (r.ok) toast(`${t} postponed`, 'clock'); return; }
-  if (stage === 'todo') { const r = await act(async () => { await clear(); await dl.moveProject(id, null, [...columnIdsExcept(null, id), id]); }); if (r.ok) toast(`${t} moved to <b>To assign</b>`, 'user'); return; }
+  const undo = snapshot(id);
+  if (stage === 'sub') { const r = await act(async () => { if (hasPp) await dl.toggleTag(id, 'pp', false); await dl.toggleTag(id, 'sub', true); }); if (r.ok) toast(`${t} marked as submitted`, 'check', 0, undo); return; }
+  if (stage === 'pp') { const r = await act(async () => { if (hasSub) await dl.toggleTag(id, 'sub', false); await dl.toggleTag(id, 'pp', true); }); if (r.ok) toast(`${t} postponed`, 'clock', 0, undo); return; }
+  if (stage === 'todo') { const r = await act(async () => { await clear(); await dl.moveProject(id, null, [...columnIdsExcept(null, id), id]); }); if (r.ok) toast(`${t} moved to <b>To assign</b>`, 'user', 0, undo); return; }
   // In study / Due in 7 days: back to active. The stage after that follows the submission date.
-  const finish = (r) => { if (!r.ok) return; const now = proj(id); if (now && kStage(now) !== stage) toast(`${t} is active again. Its column follows the submission date.`, 'cal', 4500); else toast(`${t} is active again`, 'left'); };
+  const finish = (r) => { if (!r.ok) return; const now = proj(id); if (now && kStage(now) !== stage) toast(`${t} is active again. Its column follows the submission date.`, 'cal', 6500, undo); else toast(`${t} is active again`, 'left', 0, undo); };
   if (p.columnId) { finish(await act(clear)); return; }
   const cols = engineerCols();
   if (!cols.length) { toast('Add an engineer first, then assign the project', 'user', 4500); return; }
   menu(x, y, cols.map((c) => [esc(colUser(c).name), 'user', async () => {
     const r = await act(async () => { await clear(); await dl.moveProject(id, c.id, [...columnIdsExcept(c.id, id), id]); });
-    if (r.ok) toast(`${t} assigned to <b>${esc(colUser(c).name)}</b>`, 'user');
+    if (r.ok) toast(`${t} assigned to <b>${esc(colUser(c).name)}</b>`, 'user', 0, undo);
   }]));
   $('#menu').insertAdjacentHTML('afterbegin', '<div class="menu-h" style="padding:6px 10px 4px;font-size:12px;color:var(--muted)">Who is studying it?</div>');
 }
@@ -505,7 +544,9 @@ function ganttHTML() {
     const left = dayDiff(start, s), width = Math.max(1, dayDiff(s, e) + 1);
     const late = !isSubmitted(p) && daysUntil(p.due) < 0;
     const tip = `${p.title} · ${r0 && !nostart ? fmtDate(p.received) + ' → ' : ''}submission ${fmtDate(p.due)}`;
-    return `<button type="button" class="g-bar ${late ? 'late' : ''} ${isSubmitted(p) ? 'done' : ''} ${nostart ? 'nostart' : ''}" data-open="${esc(p.id)}" title="${esc(tip)}" style="left:${W(left)};width:${W(width)};background:${safeColor(color)}"><span dir="auto">${esc(fmtShort(p.due))}</span></button>`;
+    const rel = isSubmitted(p) ? 'Submitted' : dueInfo(p.due).rel;
+    const tipHTML = `<b dir="auto">${esc(p.title)}</b><span>${r0 && !nostart ? esc(fmtShort(p.received)) + ' → ' : 'Submission '}${esc(fmtShort(p.due))}${rel ? ' · ' + esc(rel) : ''}</span>`;
+    return `<button type="button" class="g-bar ${late ? 'late' : ''} ${isSubmitted(p) ? 'done' : ''} ${nostart ? 'nostart' : ''}" data-open="${esc(p.id)}" aria-label="${esc(tip)}" data-tip="${esc(tipHTML)}" style="left:${W(left)};width:${W(width)};background:${safeColor(color)}"><span dir="auto">${esc(fmtShort(p.due))}</span></button>`;
   };
   const row = (p, color) => `<div class="g-row"><button type="button" class="g-lab" data-open="${esc(p.id)}"><span dir="auto" title="${esc(p.title)}">${esc(p.title)}</span><small>${p.due ? esc(fmtShort(p.due)) : '—'}</small></button><div class="g-track" style="${track}">${p.due ? bar(p, color) : ''}</div></div>`;
   const groups = [{ label: 'Unassigned', color: '#5B5B57', items: dated.filter((p) => !p.columnId) }]
@@ -724,19 +765,22 @@ function bindBoardDrag() {
     const ids = [...list.children].map((n) => (n === d.ph ? d.id : n.dataset.id)).filter(Boolean);
     const p = proj(d.id);
     const prev = p.columnId || null;
+    const undo = prev !== target ? snapshot(d.id) : null;
     p.columnId = target;
     ids.forEach((id, i) => { const x = proj(id); if (x) x.pos = i; });
     d.ghost.remove();
     renderBoard();
     const nc = $(`.card[data-id="${d.id}"]`);
     if (nc) { nc.style.animation = 'none'; nc.offsetHeight; nc.style.animation = ''; nc.classList.add('dropped'); }
+    const moved = act(() => dl.moveProject(d.id, target, ids));
+    // Undo waits for the move to be saved, so the two writes can never cross.
+    const undoMove = undo ? async () => { await moved; return undo(); } : null;
     if (prev !== target) {
-      if (target) toast(`<b dir="auto">${esc(p.title)}</b> assigned to <b>${esc(colName(target))}</b>`, 'user');
-      else toast('Moved to <b>Unassigned</b>', 'user');
+      if (target) toast(`<b dir="auto">${esc(p.title)}</b> assigned to <b>${esc(colName(target))}</b>`, 'user', 0, undoMove);
+      else toast('Moved to <b>Unassigned</b>', 'user', 0, undoMove);
     } else if (sortKey(target || 'un') !== 'manual') {
       toast('This column is sorted automatically. Choose <b>Sort → Manual order</b> to arrange it by hand.', 'sort', 4500);
     }
-    act(() => dl.moveProject(d.id, target, ids));
   });
   document.addEventListener('pointercancel', () => {
     if (drag && drag.started) { drag.ghost.remove(); drag = null; renderBoard(); } else drag = null;
@@ -806,9 +850,10 @@ async function setSubmitted(id, on) {
   const p = proj(id);
   if (!p) return;
   const want = on === undefined ? !isSubmitted(p) : on;
+  const undo = snapshot(p.id);
   const r = await act(() => dl.toggleTag(p.id, 'sub', want));
   if (!r.ok) return;
-  toast(want ? `<b dir="auto">${esc(p.title)}</b> marked as submitted` : `<b dir="auto">${esc(p.title)}</b> moved back to active`, want ? 'check' : 'left');
+  toast(want ? `<b dir="auto">${esc(p.title)}</b> marked as submitted` : `<b dir="auto">${esc(p.title)}</b> moved back to active`, want ? 'check' : 'left', 0, undo);
   if (!want) flash(p.id);
 }
 function toggleFold(btn) {
@@ -2101,6 +2146,11 @@ function bindStatic() {
   }, true);
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', moveInk);
+  window.addEventListener('resize', () => glidePill($('#views'), true));
+  // tab widths change once the web font arrives: re-seat the pill without sliding
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => glidePill($('#views'), true)).catch(() => {});
+  bindTips($board());
+  watchBadges();
 }
 
 /** Loads the board and starts the UI. Resolves false when the signed-in email is not on the team. */
