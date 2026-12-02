@@ -1069,3 +1069,75 @@ small.modal-note{display:block;color:var(--muted);font-size:12.5px;margin:2px 0 
 .lock-btn.hint:hover{opacity:1}
 .menu .note{pointer-events:none;color:var(--muted);font-size:12px;white-space:normal;line-height:1.35}
 .menu .note .i{display:none}
+
+/* ---------- motion: dashboard-style entrances, gliding tab pill, undo toast ---------- */
+/* View tabs: one pill glides to the active tab */
+.views.has-pill{position:relative}
+.views.has-pill .vtab{position:relative;z-index:1}
+.views.has-pill .vtab[aria-pressed="true"]{background:transparent;box-shadow:none}
+.vpill{position:absolute;left:0;top:3px;bottom:3px;width:0;border-radius:7px;background:var(--surface);box-shadow:0 1px 2px rgba(17,17,17,.10),0 0 0 1px var(--line);transition:transform .42s cubic-bezier(.3,1.25,.4,1),width .42s cubic-bezier(.3,1.25,.4,1),opacity .2s;pointer-events:none;will-change:transform}
+.vtab:active{transform:scale(.96)}
+.vtab{transition:background .18s,color .18s,box-shadow .18s,transform .12s}
+
+/* Board entrance: the view cross-fades in, then columns and cards rise one after another */
+.board.entering{animation:viewIn .38s var(--ease) both}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}}
+.board .col,.board .card{--i:0}
+.board.entering .col,.board.entering .kcol,.board.entering .wcol{animation:colIn .5s var(--ease) both;animation-delay:calc(var(--i) * 45ms)}
+.board.entering .card{animation:cardIn .46s var(--ease) both;animation-delay:calc(var(--i) * 34ms + 60ms)}
+.board.entering .kcard{animation:cardIn .42s var(--ease) both;animation-delay:calc(var(--i) * 34ms + 60ms)}
+.board.entering .c-bar i{animation:barIn .7s var(--ease) both;animation-delay:calc(var(--i) * 34ms + 260ms);transform-origin:left}
+@keyframes barIn{from{transform:scaleX(0)}}
+/* repaints that are not entrances (live updates, typing in search) stay still: no flicker */
+.board.still .col,.board.still .card:not(.dropped):not(.fresh){animation:none}
+
+/* Kanban: soft press, landing column pulses */
+.kcard:active{transform:scale(.98)}
+.kcol.over{animation:kOver .9s var(--ease) infinite alternate}
+@keyframes kOver{to{box-shadow:0 0 0 4px var(--accent-soft)}}
+
+/* Gantt: rows slide in, bars grow from their start date, today line draws down */
+.board.entering .g-row{animation:gRow .4s var(--ease) both;animation-delay:calc(var(--i) * 28ms)}
+@keyframes gRow{from{opacity:0;transform:translateX(-6px)}}
+.board.entering .g-bar{animation:gGrow .75s cubic-bezier(.25,.9,.3,1) both;animation-delay:calc(var(--i) * 28ms + 120ms)}
+@keyframes gGrow{from{clip-path:inset(0 100% 0 0 round 6px)}to{clip-path:inset(0 0 0 0 round 6px)}}
+.board.entering .g-today{animation:gToday .8s var(--ease) both .15s;transform-origin:top}
+@keyframes gToday{from{transform:scaleY(0)}}
+.g-today::before{content:"";position:absolute;top:0;left:-3px;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 0 rgba(238,106,31,.5);animation:gPulse 2.4s ease-out infinite}
+@keyframes gPulse{70%{box-shadow:0 0 0 8px rgba(238,106,31,0)}100%{box-shadow:0 0 0 0 rgba(238,106,31,0)}}
+.g-bar{transition:filter .15s,transform .18s var(--ease),box-shadow .18s}
+.g-bar:hover{transform:translateY(-1px);box-shadow:inset 0 -2px 0 rgba(0,0,0,.14),0 4px 10px -4px rgba(17,17,17,.35)}
+
+/* Small dark tooltip (Gantt bars) */
+.mtip{position:fixed;z-index:95;left:0;top:0;max-width:280px;padding:7px 10px;border-radius:8px;background:var(--dark);color:#F2F2EF;font-size:12px;line-height:1.35;box-shadow:var(--shadow-3);pointer-events:none;opacity:0;transform:translateY(4px) scale(.97);transition:opacity .14s,transform .18s var(--ease)}
+.mtip.below{transform:translateY(-4px) scale(.97)}
+.mtip.show{opacity:1;transform:none}
+.mtip b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mtip span{color:#BDBDB7;font:500 11px var(--mono)}
+
+/* Whiteboard: each line is written in, left to right */
+.board.entering .witem{animation:wWrite .55s var(--ease) both;animation-delay:calc(var(--i) * 40ms + 120ms)}
+@keyframes wWrite{from{clip-path:inset(0 100% 0 0);opacity:.2}to{clip-path:inset(0 0 0 0);opacity:1}}
+.board.entering .wname-u{animation:wLine .6s var(--ease) both .2s;transform-origin:left}
+@keyframes wLine{from{transform:rotate(-.6deg) scaleX(0)}}
+
+/* Toast with Undo and a shrinking timer line */
+.toast.has-undo{position:relative;overflow:hidden;padding-right:8px}
+.t-undo{margin-left:6px;height:28px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;font-size:12.5px;font-weight:600;cursor:pointer;flex:none;transition:background .15s,transform .12s}
+.t-undo:hover{background:rgba(255,255,255,.18)}
+.t-undo:active{transform:scale(.95)}
+.t-time{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--accent);transform-origin:left;animation:tTime linear both}
+.toast.hold .t-time{animation-play-state:paused}
+@keyframes tTime{to{transform:scaleX(0)}}
+
+/* Press feedback and the badge pop */
+.icon-btn:active,.me-btn:active,.fbtn:active,.sort-btn:active{transform:scale(.94)}
+.icon-btn{transition:background .18s,border-color .18s,color .18s,transform .12s}
+.icon-btn .count.pop{animation:badgePop .45s cubic-bezier(.3,1.6,.5,1)}
+@keyframes badgePop{0%{transform:scale(.4)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-delay:0s!important}
+  .vpill{transition:none}
+  .g-today::before{animation:none}
+}
