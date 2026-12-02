@@ -48,7 +48,7 @@ export function stage(board, entering) {
   });
   board.querySelectorAll('.g-row').forEach((r, i) => r.style.setProperty('--i', Math.min(i, MAX_STEPS)));
   if (!calm()) board.querySelectorAll('[data-count]').forEach((el) => countUp(el));
-  enterTimer = setTimeout(() => { board.classList.remove('entering'); board.classList.add('still'); }, 1100);
+  enterTimer = setTimeout(() => { board.classList.remove('entering'); board.classList.add('still'); }, 1600);
 }
 
 /* ---- numbers count up from 0 ---- */

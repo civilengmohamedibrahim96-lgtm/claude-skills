@@ -121,7 +121,7 @@ function toast(html, ico = 'check', ms = 3200, undo = null) {
       close();
       const r = await undo();
       if (!r || r.ok !== false) toast('Undone', 'left', 2200);
-    });
+    }, { once: true });
   }
 }
 /** Remembers where a project is now, and returns an undo that puts it back (column, order, submitted, postponed). */
@@ -772,13 +772,15 @@ function bindBoardDrag() {
     renderBoard();
     const nc = $(`.card[data-id="${d.id}"]`);
     if (nc) { nc.style.animation = 'none'; nc.offsetHeight; nc.style.animation = ''; nc.classList.add('dropped'); }
+    const moved = act(() => dl.moveProject(d.id, target, ids));
+    // Undo waits for the move to be saved, so the two writes can never cross.
+    const undoMove = undo ? async () => { await moved; return undo(); } : null;
     if (prev !== target) {
-      if (target) toast(`<b dir="auto">${esc(p.title)}</b> assigned to <b>${esc(colName(target))}</b>`, 'user', 0, undo);
-      else toast('Moved to <b>Unassigned</b>', 'user', 0, undo);
+      if (target) toast(`<b dir="auto">${esc(p.title)}</b> assigned to <b>${esc(colName(target))}</b>`, 'user', 0, undoMove);
+      else toast('Moved to <b>Unassigned</b>', 'user', 0, undoMove);
     } else if (sortKey(target || 'un') !== 'manual') {
       toast('This column is sorted automatically. Choose <b>Sort → Manual order</b> to arrange it by hand.', 'sort', 4500);
     }
-    act(() => dl.moveProject(d.id, target, ids));
   });
   document.addEventListener('pointercancel', () => {
     if (drag && drag.started) { drag.ghost.remove(); drag = null; renderBoard(); } else drag = null;
@@ -2145,6 +2147,8 @@ function bindStatic() {
   window.addEventListener('hashchange', route);
   window.addEventListener('resize', moveInk);
   window.addEventListener('resize', () => glidePill($('#views'), true));
+  // tab widths change once the web font arrives: re-seat the pill without sliding
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => glidePill($('#views'), true)).catch(() => {});
   bindTips($board());
   watchBadges();
 }
