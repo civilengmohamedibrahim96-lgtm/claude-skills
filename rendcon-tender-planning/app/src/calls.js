@@ -114,18 +114,24 @@ export function createCalls({ dl, getS, toast, refresh, openWidget, repaint = ()
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       if (audio.state === 'suspended') audio.resume();
       const t0 = audio.currentTime;
-      // classic phone ring: two bursts of a higher, louder dual tone (800 Hz + 1000 Hz), each about 0.4 s
-      [0, 0.5].forEach((d) => {
-        [800, 1000].forEach((freq) => {
+      // old desk-phone bell: two bursts of a buzzing, bell-like tone. A fast 25 Hz tremolo on
+      // a square wave with two partials (620 Hz + 1000 Hz) sounds like a mechanical bell.
+      [0, 0.55].forEach((d) => {
+        const lfo = audio.createOscillator(), depth = audio.createGain();
+        lfo.frequency.value = 25; depth.gain.value = 0.2;
+        lfo.connect(depth);
+        [620, 1000].forEach((freq) => {
           const o = audio.createOscillator(), g = audio.createGain();
-          o.type = 'sine'; o.frequency.value = freq;
+          o.type = 'square'; o.frequency.value = freq;
           g.gain.setValueAtTime(0.0001, t0 + d);
-          g.gain.exponentialRampToValueAtTime(0.3, t0 + d + 0.02);
-          g.gain.setValueAtTime(0.3, t0 + d + 0.38);
+          g.gain.exponentialRampToValueAtTime(0.22, t0 + d + 0.02);
+          g.gain.setValueAtTime(0.22, t0 + d + 0.38);
           g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.42);
+          depth.connect(g.gain);
           o.connect(g).connect(audio.destination);
           o.start(t0 + d); o.stop(t0 + d + 0.44);
         });
+        lfo.start(t0 + d); lfo.stop(t0 + d + 0.44);
       });
     } catch (_) { /* audio blocked until the page is clicked once */ }
   }
