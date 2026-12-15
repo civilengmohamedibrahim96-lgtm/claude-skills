@@ -212,12 +212,13 @@ test('loadBoard maps hand-made rows to the exact BoardState', async () => {
       { id: 'r1', at: t('2026-11-28T09:00:00Z'), msg: 'Earlier', repeat: 'none', fired: false, to: ['all'], email: true, projectId: 'p1' },
       { id: 'r2', at: t('2026-11-30T09:00:00Z'), msg: 'Call', repeat: 'none', fired: false, to: ['u1'], email: true, projectId: 'p1' },
     ],
+    driveFolder: '', files: [],
   };
   const expectedP2 = {
     id: 'p2', title: 'Road', client: '', ref: '', type: 'public', tender: null, supervisor: '', columnId: null, pos: -1,
     status: '', received: '', due: '2026-12-05', folder: '', source: 'manual', subOpen: false,
     updatedAt: t('2026-11-24T00:00:00Z'), updatedBy: '', mailSeen: 0, tags: ['un'],
-    subtasks: [], links: [], comments: [], dueHistory: [], mailLog: [], notifications: [],
+    subtasks: [], links: [], comments: [], dueHistory: [], mailLog: [], notifications: [], driveFolder: '', files: [],
   };
   assert.deepEqual(board, {
     mode: 'supabase',
@@ -245,6 +246,7 @@ test('loadBoard maps hand-made rows to the exact BoardState', async () => {
       }],
     },
     folders: { root: 'https://sp.example/root' },
+    drive: { connected: false, connectedBy: '', rootFolderId: '' },
     accessRequests: [{ id: 'ar1', email: 'new@outside.example', at: t('2026-11-26T10:00:00Z') }],
     assets: [{ id: 'a1', name: 'Templates', url: 'https://drive.google.com/drive/folders/1x', kind: 'auto', note: '', updatedAt: t('2026-11-29T10:00:00Z'), updatedBy: 'Mina' }],
     calls: [{ id: 'c1', callerId: 'u2', calleeId: 'u1', status: 'missed', at: t('2026-11-30T09:00:00Z'), answeredAt: 0, seen: false }],
