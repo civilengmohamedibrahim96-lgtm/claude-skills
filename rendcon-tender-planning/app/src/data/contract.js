@@ -93,6 +93,7 @@ export const DATA_LAYER_METHODS = [
   'driveAuthorizeUrl',     // (redirectUri) → url        Google consent page (live app only)
   'driveExchange',         // (code, redirectUri) → void  stores the refresh token on the server (live app only)
   'driveToken',            // (projectId) → {accessToken, expiresIn, folderId}  short-lived token; creates the project's Drive folder on first use
+  'driveTrashFolder',      // (projectId) → void   moves the project's Drive folder to the Drive trash (live app only; the project is deleted separately)
   'addProjectFile',        // (projectId, {driveFileId, name, mime, size, webLink}) → id   records a file the browser just uploaded
   'deleteProjectFile',     // (id) → void   removes the list entry only; the file stays in Drive
   // assets (Google Drive links; any team member)

@@ -590,6 +590,11 @@ export function createSupabaseDataLayer({
       return invoke('drive', { action: 'token', projectId });
     },
 
+    /** Moves the project's Drive folder to the Drive trash (the project row is deleted separately). */
+    async driveTrashFolder(projectId) {
+      await invoke('drive', { action: 'trash_folder', projectId });
+    },
+
     async addProjectFile(projectId, { driveFileId, name, mime, size, webLink }) {
       const who = await currentMe();
       const row = unwrap(await client.from('project_files').insert({

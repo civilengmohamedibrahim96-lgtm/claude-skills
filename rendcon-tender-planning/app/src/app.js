@@ -1272,17 +1272,39 @@ function subHTML(s) {
   </div>`;
 }
 
+/** Asks whether the project's Drive folder should also go to the Drive trash. */
+function askDeleteProject(p, done) {
+  modal(`<h3>Delete “${esc(p.title)}”?</h3>
+    <p style="margin:-4px 0 16px;color:var(--muted);font-size:13px">This project has a folder in Google Drive. Do you also want to move that folder and its files to the Drive trash?</p>
+    <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn" id="dKeep">Delete, keep the Drive folder</button><button class="btn primary" id="dTrash">Delete and trash the Drive folder</button></div>`, () => {
+      $('#dKeep').onclick = () => { closeModal(); done(false); };
+      $('#dTrash').onclick = () => { closeModal(); done(true); };
+    });
+}
+/** Deletes a project; when asked, its Drive folder goes to the trash first (the folder id is on the project row). */
+async function deleteProjectFlow(p, trashDrive) {
+  if (trashDrive) {
+    try {
+      await dl.driveTrashFolder(p.id);
+    } catch (err) {
+      return toast(esc(err.message || 'Could not trash the Drive folder. The project was not deleted.'), 'x', 6000);
+    }
+  }
+  closePage();
+  const r2 = await act(() => dl.deleteProject(p.id));
+  if (r2.ok) toast(trashDrive ? 'Project deleted and its Drive folder trashed' : 'Project deleted');
+}
+
 function bindPage(p) {
   $('#back').onclick = closePage;
   $('#pClose').onclick = closePage;
   $('#pSubmit').onclick = () => setSubmitted(p.id);
   $('#pMore').onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    menu(r.right - 190, r.bottom + 4, [['Delete project', 'trash', async () => {
+    menu(r.right - 190, r.bottom + 4, [['Delete project', 'trash', () => {
+      if (p.driveFolder && S.drive?.connected) return askDeleteProject(p, (trash) => deleteProjectFlow(p, trash));
       if (!confirm('Delete this project?')) return;
-      closePage();
-      const r2 = await act(() => dl.deleteProject(p.id));
-      if (r2.ok) toast('Project deleted');
+      deleteProjectFlow(p, false);
     }, 'danger']]);
   };
   const field = (id, patch, msg) => {

@@ -76,7 +76,7 @@ Deno.serve(async (req) => {
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: 'bad_request' }, cors); }
     const action = body?.action;
-    if (!['authorize_url', 'exchange', 'token', 'ensure_folder'].includes(action)) return json(400, { error: 'bad_request' }, cors);
+    if (!['authorize_url', 'exchange', 'token', 'ensure_folder', 'trash_folder'].includes(action)) return json(400, { error: 'bad_request' }, cors);
 
     const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
     // ensure_folder is called by the database trigger (cron secret) when a project is created
@@ -129,6 +129,25 @@ Deno.serve(async (req) => {
       const { data: s } = await db.from('settings').select('value').eq('key', 'drive').maybeSingle();
       const { error: e2 } = await db.from('settings').upsert({ key: 'drive', value: { ...(s?.value ?? {}), connected: true, connectedBy: who, connectedAt: at } });
       if (e2) throw new Error(e2.message);
+      return json(200, { ok: true }, cors);
+    }
+
+    if (action === 'trash_folder') {
+      // moves the project's Drive folder (and its files) to the Drive trash; the app created it, so drive.file allows it
+      const projectId = typeof body.projectId === 'string' ? body.projectId : '';
+      if (!projectId) return json(400, { error: 'bad_request' }, cors);
+      const { data: conn } = await db.from('drive_connection').select('refresh_token').eq('id', 1).maybeSingle();
+      const { data: project } = await db.from('projects').select('id, drive_folder_id').eq('id', projectId).maybeSingle();
+      if (!project) return json(404, { error: 'project_not_found' }, cors);
+      if (!conn || !project.drive_folder_id) return json(200, { ok: true, skipped: true }, cors);
+      const { accessToken } = await accessTokenFrom(conn.refresh_token, env);
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(project.drive_folder_id)}?fields=id`, {
+        method: 'PATCH',
+        headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ trashed: true }),
+      });
+      // 404: already gone from Drive, which is what the user asked for
+      if (!res.ok && res.status !== 404) return json(502, { error: 'drive_failed' }, cors);
       return json(200, { ok: true }, cors);
     }
 

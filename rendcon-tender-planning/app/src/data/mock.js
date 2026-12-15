@@ -338,6 +338,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     async driveAuthorizeUrl() { throw new Error('Google Drive works in the live app'); },
     async driveExchange() { throw new Error('Google Drive works in the live app'); },
     async driveToken() { throw new Error('Google Drive works in the live app'); },
+    async driveTrashFolder() { /* nothing to trash in the demo */ },
 
     async addProjectFile(projectId, { driveFileId, name, mime, size, webLink } = {}) {
       return mutate((st) => {
