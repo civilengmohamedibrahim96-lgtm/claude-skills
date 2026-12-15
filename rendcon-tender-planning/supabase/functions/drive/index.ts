@@ -47,6 +47,25 @@ async function ensureFolder(token: string, existingId: string, name: string, par
   return data.id;
 }
 
+/** Creates (once) the team root folder and the project's folder, and returns a short-lived access token. */
+async function ensureProjectFolder(db: any, env: Record<string, string>, projectId: string): Promise<
+  | { ok: true; accessToken: string; expiresIn: number; folderId: string; rootFolderId: string }
+  | { ok: false; status: number; error: string }
+> {
+  const { data: conn } = await db.from('drive_connection').select('refresh_token').eq('id', 1).maybeSingle();
+  if (!conn) return { ok: false, status: 409, error: 'drive_not_connected' };
+  const { data: project, error: pe } = await db.from('projects').select('id, title, drive_folder_id').eq('id', projectId).maybeSingle();
+  if (pe) throw new Error(pe.message);
+  if (!project) return { ok: false, status: 404, error: 'project_not_found' };
+  const { data: s } = await db.from('settings').select('value').eq('key', 'drive').maybeSingle();
+  const { accessToken, expiresIn } = await accessTokenFrom(conn.refresh_token, env);
+  const rootId = await ensureFolder(accessToken, s?.value?.rootFolderId ?? '', ROOT_NAME, null);
+  const folderId = await ensureFolder(accessToken, project.drive_folder_id ?? '', `${String(project.title).slice(0, 80)} (${project.id.slice(0, 8)})`, rootId);
+  if (folderId !== project.drive_folder_id) await db.from('projects').update({ drive_folder_id: folderId }).eq('id', projectId);
+  if (rootId !== s?.value?.rootFolderId) await db.from('settings').upsert({ key: 'drive', value: { ...(s?.value ?? {}), rootFolderId: rootId } });
+  return { ok: true, accessToken, expiresIn, folderId, rootFolderId: rootId };
+}
+
 Deno.serve(async (req) => {
   const env = Deno.env.toObject();
   const cors = corsHeaders(req.headers.get('origin'), allowedOrigins(env));
@@ -57,20 +76,22 @@ Deno.serve(async (req) => {
     let body: any;
     try { body = await req.json(); } catch { return json(400, { error: 'bad_request' }, cors); }
     const action = body?.action;
-    if (!['authorize_url', 'exchange', 'token'].includes(action)) return json(400, { error: 'bad_request' }, cors);
+    if (!['authorize_url', 'exchange', 'token', 'ensure_folder'].includes(action)) return json(400, { error: 'bad_request' }, cors);
 
     const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    // ensure_folder is called by the database trigger (cron secret) when a project is created
     const auth = await authorize(req, {
-      cronSecret: '',
+      cronSecret: env.CRON_SECRET ?? '',
       getUserEmail: async (jwt) => (await db.auth.getUser(jwt)).data.user?.email ?? null,
       findPersonByEmail: (email) => findPersonByEmail(db, email),
-    }, { cron: false, user: true });
-    if (auth.kind !== 'user') return json(auth.kind === 'denied' ? auth.status : 401, { error: 'unauthorized' }, cors);
+    }, { cron: action === 'ensure_folder', user: action !== 'ensure_folder' });
+    if (auth.kind === 'denied') return json(auth.status, { error: 'unauthorized' }, cors);
+    if (action !== 'ensure_folder' && auth.kind !== 'user') return json(401, { error: 'unauthorized' }, cors);
 
     if (!env.GOOGLE_DRIVE_CLIENT_ID || !env.GOOGLE_DRIVE_CLIENT_SECRET) return json(503, { error: 'drive_not_configured' }, cors);
 
     const redirectUri = typeof body.redirectUri === 'string' ? body.redirectUri : '';
-    if (action !== 'token' && !allowedOrigins(env).includes(originOf(redirectUri))) return json(400, { error: 'bad_redirect' }, cors);
+    if (['authorize_url', 'exchange'].includes(action) && !allowedOrigins(env).includes(originOf(redirectUri))) return json(400, { error: 'bad_redirect' }, cors);
 
     if (action === 'authorize_url') {
       const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
@@ -111,24 +132,13 @@ Deno.serve(async (req) => {
       return json(200, { ok: true }, cors);
     }
 
-    // action === 'token': the project's folder (created on first use) and a short-lived access token
+    // action === 'token' or 'ensure_folder': the project's folder (created on first use) and, for 'token', a short-lived access token
     const projectId = typeof body.projectId === 'string' ? body.projectId : '';
     if (!projectId) return json(400, { error: 'bad_request' }, cors);
-    const { data: conn } = await db.from('drive_connection').select('refresh_token').eq('id', 1).maybeSingle();
-    if (!conn) return json(409, { error: 'drive_not_connected' }, cors);
-    const { data: project, error: pe } = await db.from('projects').select('id, title, drive_folder_id').eq('id', projectId).maybeSingle();
-    if (pe) throw new Error(pe.message);
-    if (!project) return json(404, { error: 'project_not_found' }, cors);
-
-    const { data: s } = await db.from('settings').select('value').eq('key', 'drive').maybeSingle();
-    const { accessToken, expiresIn } = await accessTokenFrom(conn.refresh_token, env);
-    const rootId = await ensureFolder(accessToken, s?.value?.rootFolderId ?? '', ROOT_NAME, null);
-    const projectFolder = await ensureFolder(accessToken, project.drive_folder_id ?? '', `${String(project.title).slice(0, 80)} (${project.id.slice(0, 8)})`, rootId);
-
-    if (projectFolder !== project.drive_folder_id) await db.from('projects').update({ drive_folder_id: projectFolder }).eq('id', projectId);
-    if (rootId !== s?.value?.rootFolderId) await db.from('settings').upsert({ key: 'drive', value: { ...(s?.value ?? {}), rootFolderId: rootId } });
-
-    return json(200, { accessToken, expiresIn, folderId: projectFolder, rootFolderId: rootId }, cors);
+    const r = await ensureProjectFolder(db, env, projectId);
+    if (!r.ok) return json(r.status, { error: r.error }, cors);
+    if (action === 'ensure_folder') return json(200, { folderId: r.folderId }, cors);
+    return json(200, { accessToken: r.accessToken, expiresIn: r.expiresIn, folderId: r.folderId, rootFolderId: r.rootFolderId }, cors);
   } catch (err) {
     console.error('drive', (err as Error).message);
     return json(502, { error: 'drive_failed', detail: (err as Error).message }, corsHeaders(req.headers.get('origin'), allowedOrigins(Deno.env.toObject())));
