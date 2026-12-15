@@ -1470,22 +1470,40 @@ async function uploadToDrive(p, fileList) {
     say(`Uploading ${saved + failed + 1} of ${files.length}: ${file.name}`);
     try {
       const type = file.type || 'application/octet-stream';
-      const init = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size,webViewLink', {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${token.accessToken}`,
-          'content-type': 'application/json; charset=UTF-8',
-          'x-upload-content-type': type,
-          'x-upload-content-length': String(file.size),
-        },
-        body: JSON.stringify({ name: file.name, parents: [token.folderId] }),
-      });
-      const location_ = init.ok ? init.headers.get('Location') : null;
-      if (!location_) throw new Error('Google Drive refused the upload');
-      const up = await fetch(location_, { method: 'PUT', headers: { 'content-type': type }, body: file });
+      let init;
+      try {
+        init = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size,webViewLink', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${token.accessToken}`,
+            'content-type': 'application/json; charset=UTF-8',
+            'x-upload-content-type': type,
+            'x-upload-content-length': String(file.size),
+          },
+          body: JSON.stringify({ name: file.name, parents: [token.folderId] }),
+        });
+      } catch (e) {
+        throw new Error(`Could not reach Google Drive to start the upload (${e.message})`);
+      }
+      if (!init.ok) {
+        const detail = await init.json().then((j) => j?.error?.message).catch(() => '');
+        throw new Error(`Google Drive refused the upload start (${init.status}${detail ? ': ' + detail : ''})`);
+      }
+      const location_ = init.headers.get('Location');
+      if (!location_) throw new Error('Google Drive did not return an upload address (Location header not readable)');
+      let up;
+      try {
+        up = await fetch(location_, { method: 'PUT', headers: { 'content-type': type }, body: file });
+      } catch (e) {
+        throw new Error(`Upload stopped while sending the file (${e.message})`);
+      }
       const meta = await up.json().catch(() => null);
-      if (!up.ok || !meta?.id) throw new Error('The upload did not finish');
-      await dl.addProjectFile(p.id, { driveFileId: meta.id, name: meta.name, mime: meta.mimeType, size: Number(meta.size) || file.size, webLink: meta.webViewLink });
+      if (!up.ok || !meta?.id) throw new Error(`The upload did not finish (${up.status})`);
+      try {
+        await dl.addProjectFile(p.id, { driveFileId: meta.id, name: meta.name, mime: meta.mimeType, size: Number(meta.size) || file.size, webLink: meta.webViewLink });
+      } catch (e) {
+        throw new Error(`The file is in Drive but could not be listed (${e.message})`);
+      }
       saved++;
     } catch (err) {
       failed++;
