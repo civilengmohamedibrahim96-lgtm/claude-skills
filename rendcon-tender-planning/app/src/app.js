@@ -1453,11 +1453,16 @@ async function finishDriveConnect(code) {
   }
   await refresh(true).catch(() => {});
 }
+/** The upload in progress, kept here so a re-render of the pane does not lose the counter. */
+let uploading = null;
+function uploadStatusText() {
+  if (!uploading) return '';
+  return `Uploading ${uploading.done + 1} of ${uploading.total}: ${uploading.name}`;
+}
 async function uploadToDrive(p, fileList) {
   const files = [...(fileList || [])];
   if (!files.length) return;
-  const status = $('#upStatus');
-  const say = (t) => { if (status) status.textContent = t; };
+  const say = () => { const el = $('#upStatus'); if (el) el.textContent = uploadStatusText(); };
   let token;
   try {
     token = await dl.driveToken(p.id);
@@ -1467,7 +1472,8 @@ async function uploadToDrive(p, fileList) {
   }
   let saved = 0, failed = 0;
   for (const file of files) {
-    say(`Uploading ${saved + failed + 1} of ${files.length}: ${file.name}`);
+    uploading = { done: saved + failed, total: files.length, name: file.name };
+    say();
     try {
       const type = file.type || 'application/octet-stream';
       let init;
@@ -1510,8 +1516,10 @@ async function uploadToDrive(p, fileList) {
       toast(`${esc(file.name)}: ${esc(err.message || 'upload failed')}`, 'x', 5000);
     }
   }
+  uploading = null;
   await refresh(true).catch(() => {});
-  if (saved) toast(`${saved} file${saved === 1 ? '' : 's'} uploaded to Google Drive`, 'up');
+  if (saved) toast(`${saved} file${saved === 1 ? '' : 's'} uploaded to Google Drive${failed ? `, ${failed} failed` : ''}`, 'up');
+  else if (failed) toast(`No files uploaded (${failed} failed)`, 'x', 5000);
 }
 
 function renderPane() {
@@ -1618,7 +1626,7 @@ function renderPane() {
       ? `<div class="drop" id="dropzone"><div style="margin-bottom:6px;color:var(--accent)">${icon('up')}</div><b>Upload to Google Drive</b><br>
         <small>Drop files here or choose them. They go straight to this project's Drive folder.</small>
         <div style="margin-top:12px"><label class="btn primary sm" style="cursor:pointer">${icon('up')}Choose files<input type="file" id="dfile" multiple hidden></label></div>
-        <div id="upStatus" role="status" style="margin-top:10px;font-size:13px;color:var(--muted)"></div></div>`
+        <div id="upStatus" role="status" style="margin-top:10px;font-size:13px;color:var(--muted)">${uploadStatusText()}</div></div>`
       : `<div class="drop">${driveConnectBanner()}</div>`;
     pane.onclick = (e) => { if (e.target.closest('[data-drive-connect]')) connectDrive(); };
     const input = $('#dfile');
