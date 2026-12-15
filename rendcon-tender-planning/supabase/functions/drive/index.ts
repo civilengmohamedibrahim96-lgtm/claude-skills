@@ -80,7 +80,8 @@ Deno.serve(async (req) => {
         response_type: 'code',
         scope: SCOPE,
         access_type: 'offline',
-        prompt: 'consent',
+        // always show the account chooser, so any Google account can be connected
+        prompt: 'select_account consent',
         state: 'drive',
       }).toString();
       return json(200, { url: url.toString() }, cors);
