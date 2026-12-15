@@ -11,6 +11,9 @@ verify_jwt = false
 [functions.mail-review]
 verify_jwt = true
 
+[functions.drive]
+verify_jwt = false
+
 [auth]
 site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173"]

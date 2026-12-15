@@ -174,7 +174,7 @@ export function createSupabaseDataLayer({
   }
 
   async function loadBoard() {
-    const [session, people, team, tags, projects, seen, reminders, deliveries, settings, runs, processed, reviews, requests, assets, calls, messages, reads, locks] = await Promise.all([
+    const [session, people, team, tags, projects, seen, reminders, deliveries, settings, runs, processed, reviews, requests, assets, calls, messages, reads, locks, files] = await Promise.all([
       client.auth.getSession(),
       client.from('people').select('*').eq('active', true).order('board_order'),
       client.from('tender_team').select('*').order('sort').order('name'),
@@ -193,6 +193,8 @@ export function createSupabaseDataLayer({
       client.from('messages').select('*').order('created_at', { ascending: false }).limit(400),
       client.from('chat_reads').select('*'),
       client.from('column_locks').select('person_id, locked, has_password'),
+      // before the Drive migration runs the error is ignored and there are no files
+      client.from('project_files').select('*').order('created_at', { ascending: false }),
     ]);
 
     const email = session?.data?.session?.user?.email ?? '';
@@ -219,6 +221,12 @@ export function createSupabaseDataLayer({
     }));
 
     const seenMap = new Map((unwrap(seen) ?? []).map((s) => [s.project_id, ms(s.seen_at)]));
+    const filesByProject = new Map();
+    for (const f of (files?.error ? [] : files?.data ?? [])) {
+      const list = filesByProject.get(f.project_id) ?? [];
+      list.push({ id: f.id, driveFileId: f.drive_file_id, name: f.name, mime: f.mime ?? '', size: Number(f.size) || 0, webLink: f.web_link ?? '', uploadedBy: f.uploaded_by ?? '', at: ms(f.created_at) });
+      filesByProject.set(f.project_id, list);
+    }
     const settingsMap = Object.fromEntries((unwrap(settings) ?? []).map((s) => [s.key, s.value ?? {}]));
     const mailSetting = settingsMap.mail ?? {};
     const mailState = settingsMap.mail_state ?? {};
@@ -229,7 +237,7 @@ export function createSupabaseDataLayer({
       users,
       tenderTeam: (unwrap(team) ?? []).map((t) => ({ id: t.id, name: t.name, ar: t.name_ar ?? '', type: t.type })),
       tags: (unwrap(tags) ?? []).map((t) => ({ id: t.id, name: t.name, color: t.color })),
-      projects: (unwrap(projects) ?? []).map((p) => mapProject(p, seenMap)),
+      projects: (unwrap(projects) ?? []).map((p) => ({ ...mapProject(p, seenMap), driveFolder: p.drive_folder_id ?? '', files: filesByProject.get(p.id) ?? [] })),
       reminders: (unwrap(reminders) ?? []).map(mapReminder),
       sentLog: (unwrap(deliveries) ?? []).map((d) => ({
         id: d.id,
@@ -249,6 +257,7 @@ export function createSupabaseDataLayer({
         reviews: (unwrap(reviews) ?? []).map(mapReview),
       },
       folders: { root: (settingsMap.folders ?? {}).rootUrl ?? '' },
+      drive: { connected: !!settingsMap.drive?.connected, connectedBy: settingsMap.drive?.connectedBy ?? '', rootFolderId: settingsMap.drive?.rootFolderId ?? '' },
       // only admins can read these (RLS); before this table exists the error is ignored
       accessRequests: (requests?.error ? [] : requests?.data ?? []).map((r) => ({ id: r.id, email: r.email, at: ms(r.created_at) })),
       // before the assets migration runs the error is ignored and the page is empty
@@ -564,6 +573,33 @@ export function createSupabaseDataLayer({
     async removeTenderMember(id) {
       // Projects keep their row: the foreign key is ON DELETE SET NULL, so their tender becomes null.
       unwrap(await client.from('tender_team').delete().eq('id', id));
+    },
+
+    // ---- Google Drive (uploads go straight to the team's Drive; see the drive edge function) ----
+    async driveAuthorizeUrl(redirectUri) {
+      const d = await invoke('drive', { action: 'authorize_url', redirectUri });
+      return d.url;
+    },
+
+    async driveExchange(code, redirectUri) {
+      await invoke('drive', { action: 'exchange', code, redirectUri });
+    },
+
+    /** A short-lived access token (drive.file scope) and the project's Drive folder; the folder is created on first use. */
+    async driveToken(projectId) {
+      return invoke('drive', { action: 'token', projectId });
+    },
+
+    async addProjectFile(projectId, { driveFileId, name, mime, size, webLink }) {
+      const who = await currentMe();
+      const row = unwrap(await client.from('project_files').insert({
+        project_id: projectId, drive_file_id: driveFileId, name, mime: mime ?? '', size: size ?? 0, web_link: webLink ?? '', uploaded_by: who.name,
+      }).select('id').single());
+      return row.id;
+    },
+
+    async deleteProjectFile(id) {
+      unwrap(await client.from('project_files').delete().eq('id', id));
     },
 
     // ---- assets ----

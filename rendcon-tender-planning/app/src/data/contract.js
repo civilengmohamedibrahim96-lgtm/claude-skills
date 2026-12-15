@@ -89,6 +89,12 @@ export const DATA_LAYER_METHODS = [
   'updateTenderMember',    // (id, patch: subset of {name, ar, type}) → void
   'removeTenderMember',    // (id) → void
   'updateSettings',        // (patch: subset of {address, subject, hourly, folderRoot}) → void   (admin)
+  // project files (uploaded to the team's Google Drive; any team member)
+  'driveAuthorizeUrl',     // (redirectUri) → url        Google consent page (live app only)
+  'driveExchange',         // (code, redirectUri) → void  stores the refresh token on the server (live app only)
+  'driveToken',            // (projectId) → {accessToken, expiresIn, folderId}  short-lived token; creates the project's Drive folder on first use
+  'addProjectFile',        // (projectId, {driveFileId, name, mime, size, webLink}) → id   records a file the browser just uploaded
+  'deleteProjectFile',     // (id) → void   removes the list entry only; the file stays in Drive
   // assets (Google Drive links; any team member)
   'addAsset',              // ({name, url, kind:AssetKind, note}) → id        url must start with https://
   'updateAsset',           // (id, patch: subset of {name, url, kind, note}) → void
