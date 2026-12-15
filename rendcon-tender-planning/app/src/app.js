@@ -1272,17 +1272,39 @@ function subHTML(s) {
   </div>`;
 }
 
+/** Asks whether the project's Drive folder should also go to the Drive trash. */
+function askDeleteProject(p, done) {
+  modal(`<h3>Delete “${esc(p.title)}”?</h3>
+    <p style="margin:-4px 0 16px;color:var(--muted);font-size:13px">This project has a folder in Google Drive. Do you also want to move that folder and its files to the Drive trash?</p>
+    <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn" id="dKeep">Delete, keep the Drive folder</button><button class="btn primary" id="dTrash">Delete and trash the Drive folder</button></div>`, () => {
+      $('#dKeep').onclick = () => { closeModal(); done(false); };
+      $('#dTrash').onclick = () => { closeModal(); done(true); };
+    });
+}
+/** Deletes a project; when asked, its Drive folder goes to the trash first (the folder id is on the project row). */
+async function deleteProjectFlow(p, trashDrive) {
+  if (trashDrive) {
+    try {
+      await dl.driveTrashFolder(p.id);
+    } catch (err) {
+      return toast(esc(err.message || 'Could not trash the Drive folder. The project was not deleted.'), 'x', 6000);
+    }
+  }
+  closePage();
+  const r2 = await act(() => dl.deleteProject(p.id));
+  if (r2.ok) toast(trashDrive ? 'Project deleted and its Drive folder trashed' : 'Project deleted');
+}
+
 function bindPage(p) {
   $('#back').onclick = closePage;
   $('#pClose').onclick = closePage;
   $('#pSubmit').onclick = () => setSubmitted(p.id);
   $('#pMore').onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    menu(r.right - 190, r.bottom + 4, [['Delete project', 'trash', async () => {
+    menu(r.right - 190, r.bottom + 4, [['Delete project', 'trash', () => {
+      if (p.driveFolder && S.drive?.connected) return askDeleteProject(p, (trash) => deleteProjectFlow(p, trash));
       if (!confirm('Delete this project?')) return;
-      closePage();
-      const r2 = await act(() => dl.deleteProject(p.id));
-      if (r2.ok) toast('Project deleted');
+      deleteProjectFlow(p, false);
     }, 'danger']]);
   };
   const field = (id, patch, msg) => {
@@ -1403,15 +1425,96 @@ function moveInk() {
   ink.style.width = t.offsetWidth + 'px';
 }
 
+/* ---------------- Google Drive uploads ---------------- */
+function driveConnectBanner() {
+  return `<div class="folder" style="margin-bottom:12px"><span style="flex:1;font-size:13px">Google Drive is not connected yet. Connect it once, then uploads go straight to Drive.</span><button class="btn sm primary" data-drive-connect>Connect Google Drive</button></div>`;
+}
+function fmtSize(n) {
+  const b = Number(n) || 0;
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 ** 2) return `${(b / 1024).toFixed(0)} KB`;
+  if (b < 1024 ** 3) return `${(b / 1024 ** 2).toFixed(1)} MB`;
+  return `${(b / 1024 ** 3).toFixed(2)} GB`;
+}
+async function connectDrive() {
+  try {
+    location.href = await dl.driveAuthorizeUrl(location.origin + location.pathname);
+  } catch (err) {
+    toast(esc(err.message || 'Could not start the Google connection'), 'x', 5000);
+  }
+}
+/** Finishes the Google sign-in: Google sends the browser back with ?code=…&state=drive. */
+async function finishDriveConnect(code) {
+  try {
+    await dl.driveExchange(code, location.origin + location.pathname);
+    toast('Google Drive connected', 'check');
+  } catch (err) {
+    toast(esc(err.message || 'Could not connect Google Drive'), 'x', 6000);
+  }
+  await refresh(true).catch(() => {});
+}
+async function uploadToDrive(p, fileList) {
+  const files = [...(fileList || [])];
+  if (!files.length) return;
+  const status = $('#upStatus');
+  const say = (t) => { if (status) status.textContent = t; };
+  let token;
+  try {
+    token = await dl.driveToken(p.id);
+  } catch (err) {
+    toast(esc(err.message || 'Google Drive is not available'), 'x', 5000);
+    return;
+  }
+  let saved = 0, failed = 0;
+  for (const file of files) {
+    say(`Uploading ${saved + failed + 1} of ${files.length}: ${file.name}`);
+    try {
+      const type = file.type || 'application/octet-stream';
+      const init = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,mimeType,size,webViewLink', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token.accessToken}`,
+          'content-type': 'application/json; charset=UTF-8',
+          'x-upload-content-type': type,
+          'x-upload-content-length': String(file.size),
+        },
+        body: JSON.stringify({ name: file.name, parents: [token.folderId] }),
+      });
+      const location_ = init.ok ? init.headers.get('Location') : null;
+      if (!location_) throw new Error('Google Drive refused the upload');
+      const up = await fetch(location_, { method: 'PUT', headers: { 'content-type': type }, body: file });
+      const meta = await up.json().catch(() => null);
+      if (!up.ok || !meta?.id) throw new Error('The upload did not finish');
+      await dl.addProjectFile(p.id, { driveFileId: meta.id, name: meta.name, mime: meta.mimeType, size: Number(meta.size) || file.size, webLink: meta.webViewLink });
+      saved++;
+    } catch (err) {
+      failed++;
+      toast(`${esc(file.name)}: ${esc(err.message || 'upload failed')}`, 'x', 5000);
+    }
+  }
+  await refresh(true).catch(() => {});
+  if (saved) toast(`${saved} file${saved === 1 ? '' : 's'} uploaded to Google Drive`, 'up');
+}
+
 function renderPane() {
   const p = proj(cur), pane = $('#pane');
   if (!p || !pane) return;
   pane.className = 'tabpane';
   void pane.offsetWidth;
+  pane.onclick = null;
   if (curTab === 'files') {
-    pane.innerHTML = p.folder
-      ? `<div class="folder">${folderIconHTML(p.folder)}<span style="flex:1;font-size:13px">Files are kept in the project's SharePoint / OneDrive folder.</span><a class="btn sm" href="${esc(p.folder)}" target="_blank" rel="noopener">${icon('ext')}Open folder</a></div>`
-      : '<div class="empty">No folder linked yet. Paste the project\'s SharePoint / OneDrive folder link under Project folder.</div>';
+    const files = p.files || [];
+    const connected = !!S.drive?.connected;
+    pane.innerHTML = `${connected ? '' : driveConnectBanner()}
+      ${connected && p.driveFolder ? `<div class="folder" style="margin-bottom:12px"><span style="flex:1;font-size:13px">Uploads go to this project's Google Drive folder.</span><a class="btn sm" href="https://drive.google.com/drive/folders/${esc(p.driveFolder)}" target="_blank" rel="noopener">${icon('ext')}Open in Drive</a></div>` : ''}
+      ${files.length ? files.map((f) => `<div class="list-item"><span class="ico">${assetIcon(assetType({ name: f.name, url: f.webLink, kind: 'auto' }))}</span><div class="body"><b><a href="${esc(f.webLink)}" target="_blank" rel="noopener" dir="auto">${esc(f.name)}</a></b><small>${fmtSize(f.size)}${f.uploadedBy ? ' · ' + esc(f.uploadedBy) : ''} · ${fmtDT(f.at)}</small></div><button class="btn ghost icon sm" data-delfile="${esc(f.id)}" aria-label="Remove from list" title="Remove from this list (the file stays in Drive)">${icon('x')}</button></div>`).join('')
+        : '<div class="empty">No files yet. Use the Uploads tab to add files to Google Drive.</div>'}
+      ${p.folder ? `<div class="folder" style="margin-top:14px">${folderIconHTML(p.folder)}<span style="flex:1;font-size:13px">Older files are in the SharePoint / OneDrive folder.</span><a class="btn sm" href="${esc(p.folder)}" target="_blank" rel="noopener">${icon('ext')}Open folder</a></div>` : ''}`;
+    pane.onclick = (e) => {
+      if (e.target.closest('[data-drive-connect]')) return connectDrive();
+      const d = e.target.closest('[data-delfile]');
+      if (d) act(() => dl.deleteProjectFile(d.dataset.delfile));
+    };
   }
   if (curTab === 'links') {
     pane.innerHTML = `<form class="addrow" id="lf" style="margin-bottom:10px"><input class="in" id="lt" placeholder="Title" style="max-width:160px" dir="auto"><input class="in" id="lu" placeholder="https://…" type="url" required><button class="btn primary sm" style="height:34px">${icon('plus')}Add</button></form>
@@ -1492,9 +1595,22 @@ function renderPane() {
     };
   }
   if (curTab === 'uploads') {
-    pane.innerHTML = `<div class="drop"><div style="margin-bottom:6px;color:var(--accent)">${icon('up')}</div><b>Upload files in SharePoint / OneDrive</b><br>
-      <small>${S.folders.root || p.folder ? 'Open the project folder and drag your files there (large drawings included).' : 'Set the main tenders folder first (Folder button at the top).'}</small>
-      ${p.folder ? `<div style="margin-top:10px"><a class="btn sm" href="${esc(p.folder)}" target="_blank" rel="noopener">${icon('ext')}Open folder</a></div>` : ''}</div>`;
+    const connected = !!S.drive?.connected;
+    pane.innerHTML = connected
+      ? `<div class="drop" id="dropzone"><div style="margin-bottom:6px;color:var(--accent)">${icon('up')}</div><b>Upload to Google Drive</b><br>
+        <small>Drop files here or choose them. They go straight to this project's Drive folder.</small>
+        <div style="margin-top:12px"><label class="btn primary sm" style="cursor:pointer">${icon('up')}Choose files<input type="file" id="dfile" multiple hidden></label></div>
+        <div id="upStatus" role="status" style="margin-top:10px;font-size:13px;color:var(--muted)"></div></div>`
+      : `<div class="drop">${driveConnectBanner()}</div>`;
+    pane.onclick = (e) => { if (e.target.closest('[data-drive-connect]')) connectDrive(); };
+    const input = $('#dfile');
+    if (input) {
+      input.onchange = () => uploadToDrive(p, input.files);
+      const dz = $('#dropzone');
+      dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('over'); };
+      dz.ondragleave = () => dz.classList.remove('over');
+      dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove('over'); uploadToDrive(p, e.dataTransfer.files); };
+    }
   }
 }
 
@@ -2156,6 +2272,10 @@ function bindStatic() {
 /** Loads the board and starts the UI. Resolves false when the signed-in email is not on the team. */
 export async function startApp(layer) {
   dl = layer;
+  // Google sends the browser back here after the Drive consent screen
+  const driveParams = new URLSearchParams(location.search);
+  const driveCode = driveParams.get('state') === 'drive' ? driveParams.get('code') : null;
+  if (driveCode) history.replaceState(null, '', location.pathname);
   calls = calls || createCalls({ dl: layer, getS: () => S, toast, refresh, openWidget: () => toggleWidget(), repaint: () => renderBoard() });
   if (!chat) {
     chat = createChat({ dl: layer, getS: () => S, toast, enablePushUI, pushSupported });
@@ -2164,6 +2284,7 @@ export async function startApp(layer) {
   S = await dl.loadBoard();
   derive();
   if (!S.me) return false;
+  if (driveCode) await finishDriveConnect(driveCode);
   noteAccessRequests();
   if (!bound) {
     bound = true;

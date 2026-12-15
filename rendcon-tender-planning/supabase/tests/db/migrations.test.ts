@@ -22,7 +22,7 @@ const TABLES = [
   'review_queue', 'processed_messages', 'match_examples', 'mail_runs',
   'reminders', 'reminder_deliveries', 'push_subscriptions', 'settings',
   'access_requests', 'assets', 'calls', 'messages', 'chat_reads',
-  'column_locks', 'column_lock_secrets',
+  'column_locks', 'column_lock_secrets', 'drive_connection', 'project_files',
 ];
 
 // Shared-database state built in before(); tests run in declaration order.
@@ -80,7 +80,7 @@ after(async () => {
   await db?.close();
 });
 
-test('1. all 22 tables exist in public', async () => {
+test('1. all 28 tables exist in public', async () => {
   const r = await db.query<{ tablename: string }>(
     "select tablename from pg_tables where schemaname = 'public' order by tablename",
   );

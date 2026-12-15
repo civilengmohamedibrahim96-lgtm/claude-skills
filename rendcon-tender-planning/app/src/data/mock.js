@@ -100,6 +100,8 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
       dueHistory: (p.dueHistory || []).map((h) => ({ from: h.from || '', to: h.to || '', by: h.by, at: h.at })),
       mailLog: (p.mailLog || []).map((e) => ({ id: e.id, at: e.at, emailAt: e.emailAt ?? e.at, kind: e.kind, direction: e.direction || 'received', summary: e.summary || '', subject: e.subject || '', links: e.links || 0, webLink: e.webLink || '' })),
       notifications: (p.notifications || []).filter((n) => !n.fired).map((n) => ({ id: n.id, at: n.at, msg: n.msg, repeat: n.repeat, fired: false, to: [...(n.to || [])], email: !!n.email, projectId: p.id })).sort(byDate),
+      driveFolder: '',
+      files: (p.files || []).map((f) => ({ ...f })),
     }));
     return {
       mode: 'mock',
@@ -116,6 +118,7 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
         reviews: st.mail.reviews.slice().sort((a, b) => b.at - a.at).map((r) => ({ ...r, candidates: r.candidates.map((c) => ({ ...c })), reasons: [...r.reasons] })),
       },
       folders: { root: st.folders.root || '' },
+      drive: { connected: false, connectedBy: '', rootFolderId: '' },
       assets: (st.assets || []).map((a) => ({ id: a.id, name: a.name, url: a.url, kind: a.kind || 'auto', note: a.note || '', updatedAt: a.updatedAt || 0, updatedBy: a.updatedBy || '' }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       messages: m ? (st.messages || []).filter((x) => x.to === null || x.to === m.id || x.from === m.id).slice().sort((a, b) => b.at - a.at).slice(0, 400).map((x) => ({ ...x })) : [],
@@ -331,6 +334,27 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
         return l.id;
       });
     },
+    // ---- Google Drive: needs the live app (the Drive connection and uploads run on the server) ----
+    async driveAuthorizeUrl() { throw new Error('Google Drive works in the live app'); },
+    async driveExchange() { throw new Error('Google Drive works in the live app'); },
+    async driveToken() { throw new Error('Google Drive works in the live app'); },
+    async driveTrashFolder() { /* nothing to trash in the demo */ },
+
+    async addProjectFile(projectId, { driveFileId, name, mime, size, webLink } = {}) {
+      return mutate((st) => {
+        const p = findP(st, projectId);
+        guardP(st, p);
+        const f = { id: newId(), driveFileId, name, mime: mime || '', size: size || 0, webLink: webLink || '', uploadedBy: (needMe(st) || {}).name || '', at: Date.now() };
+        (p.files = p.files || []).push(f);
+        touch(st, p);
+        return f.id;
+      });
+    },
+
+    async deleteProjectFile(id) {
+      mutate((st) => { needMe(st); for (const p of st.projects) p.files = (p.files || []).filter((f) => f.id !== id); });
+    },
+
     async deleteLink(id) {
       mutate((st) => {
         const p = st.projects.find((x) => x.links.some((l) => l.id === id));
