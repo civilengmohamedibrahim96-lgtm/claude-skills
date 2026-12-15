@@ -107,23 +107,24 @@ export function createCalls({ dl, getS, toast, refresh, openWidget, repaint = ()
     clearInterval(toneTimer); toneTimer = null;
     try { if (navigator.vibrate) navigator.vibrate(0); } catch (_) { /* not supported */ }
   }
-  /** A short ringtone melody plus a buzz on phones and tablets that can vibrate. */
+  /** A classic phone ring plus a buzz on phones and tablets that can vibrate. */
   function tone() {
     try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (_) { /* not supported */ }
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       if (audio.state === 'suspended') audio.resume();
       const t0 = audio.currentTime;
-      // a short melody (E5 G5 B5 E6), each note a bell-like tone with a soft octave overtone
-      [[659.25, 0], [783.99, 0.17], [987.77, 0.34], [1318.5, 0.51]].forEach(([freq, d]) => {
-        [[1, 0.22], [2, 0.06]].forEach(([mult, vol]) => {
+      // classic phone ring: two bursts of a dual tone (440 Hz + 480 Hz), each about 0.4 s
+      [0, 0.5].forEach((d) => {
+        [440, 480].forEach((freq) => {
           const o = audio.createOscillator(), g = audio.createGain();
-          o.type = 'sine'; o.frequency.value = freq * mult;
+          o.type = 'sine'; o.frequency.value = freq;
           g.gain.setValueAtTime(0.0001, t0 + d);
-          g.gain.exponentialRampToValueAtTime(vol, t0 + d + 0.012);
-          g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.32);
+          g.gain.exponentialRampToValueAtTime(0.14, t0 + d + 0.02);
+          g.gain.setValueAtTime(0.14, t0 + d + 0.38);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.42);
           o.connect(g).connect(audio.destination);
-          o.start(t0 + d); o.stop(t0 + d + 0.34);
+          o.start(t0 + d); o.stop(t0 + d + 0.44);
         });
       });
     } catch (_) { /* audio blocked until the page is clicked once */ }
