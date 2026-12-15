@@ -11,7 +11,7 @@ on:
         required: true
         default: mail-sync
         type: choice
-        options: [mail-sync, send-reminders, mail-review, all]
+        options: [mail-sync, send-reminders, mail-review, drive, all]
       branch:
         description: Branch whose code is deployed (the live app branch by default)
         required: true
