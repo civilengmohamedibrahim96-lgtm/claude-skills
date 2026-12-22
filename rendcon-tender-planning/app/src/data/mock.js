@@ -1,7 +1,7 @@
 // Demo data layer: implements every method of DATA_LAYER_METHODS in memory,
 // persisted as JSON under one localStorage key (or kept in memory without storage).
 import { SYSTEM_TEXT, RING_MS, assertDataLayer } from './contract.js';
-import { parseAnghamiLink } from '../lib/anghami.js';
+import { parseMusicLink } from '../lib/music-link.js';
 import { seedState } from './seed.js';
 import { HOUR, TAG_PALETTE } from '../lib/util.js';
 import { makeProject, newId, runMockSync, applyReview, PALETTE_USERS } from './mock-mail.js';
@@ -552,9 +552,9 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     async addMusic({ title = '', url } = {}) {
       return mutate((st) => {
         const m = needMe(st);
-        const p = parseAnghamiLink(url);
-        if (!p) throw new Error('Paste an Anghami playlist, song or album link');
-        const row = { id: newId(), title: String(title ?? '').trim().slice(0, 120) || `Anghami ${p.kind}`, url: p.url, embed: p.embed, addedBy: m.name, at: now() };
+        const p = parseMusicLink(url);
+        if (!p) throw new Error('Paste an Anghami or YouTube link');
+        const row = { id: newId(), title: String(title ?? '').trim().slice(0, 120) || `${p.provider === 'youtube' ? 'YouTube' : 'Anghami'} ${p.kind}`, url: p.url, embed: p.embed, addedBy: m.name, at: now() };
         (st.music = st.music || []).push(row);
         return row.id;
       });

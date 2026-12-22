@@ -2,7 +2,7 @@
 // The supabase-js client is injected by data/index.js. No keys, no service role, no direct fetch.
 
 import { SYSTEM_TEXT, OUTCOME_LABELS } from './contract.js';
-import { parseAnghamiLink } from '../lib/anghami.js';
+import { parseMusicLink } from '../lib/music-link.js';
 
 const TAG_COLORS = ['#EE6A1F', '#5B5B57', '#9C4A12', '#2F7D7A', '#B8860B'];
 const PERSON_COLORS = ['#111111', '#EE6A1F', '#5B5B57', '#9C4A12', '#2F7D7A', '#B8860B'];
@@ -632,15 +632,15 @@ export function createSupabaseDataLayer({
     async listMusic() {
       const rows = unwrap(await client.from('music_links').select('*').order('created_at'));
       return (rows ?? []).map((r) => {
-        const p = parseAnghamiLink(r.url);
+        const p = parseMusicLink(r.url);
         return { id: r.id, title: r.title ?? '', url: r.url, embed: p ? p.embed : '', addedBy: r.added_by ?? '', at: ms(r.created_at) };
       });
     },
     async addMusic({ title = '', url } = {}) {
       const who = await currentMe();
-      const p = parseAnghamiLink(url);
-      if (!p) throw new Error('Paste an Anghami playlist, song or album link');
-      const t = String(title ?? '').trim().slice(0, 120) || `Anghami ${p.kind}`;
+      const p = parseMusicLink(url);
+      if (!p) throw new Error('Paste an Anghami or YouTube link');
+      const t = String(title ?? '').trim().slice(0, 120) || `${p.provider === 'youtube' ? 'YouTube' : 'Anghami'} ${p.kind}`;
       const row = unwrap(await client.from('music_links').insert({ title: t, url: p.url, added_by: who.name }).select('id').single());
       return row.id;
     },
