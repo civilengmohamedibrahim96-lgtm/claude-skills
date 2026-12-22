@@ -1,7 +1,7 @@
 // Team music spot: a shared list of Anghami links and one player that stays
 // on while people move around the app. Nothing plays until someone presses Play.
 import { esc, icon } from './lib/util.js';
-import { parseMusicLink } from './lib/music-link.js';
+import { parseMusicLink, isAnghamiShortLink } from './lib/music-link.js';
 
 export function createMusic({ dl, toast, closeSheet, openSheet }) {
   const dock = document.getElementById('musicDock');
@@ -68,7 +68,7 @@ export function createMusic({ dl, toast, closeSheet, openSheet }) {
       e.preventDefault();
       const url = sheetEl.querySelector('#muUrl').value;
       const title = sheetEl.querySelector('#muTitle').value;
-      if (!parseMusicLink(url)) { toast('Paste an Anghami or YouTube link', 'x'); return; }
+      if (!parseMusicLink(url) && !isAnghamiShortLink(url)) { toast('Paste an Anghami or YouTube link', 'x'); return; }
       try {
         await dl.addMusic({ title, url });
         await load();
