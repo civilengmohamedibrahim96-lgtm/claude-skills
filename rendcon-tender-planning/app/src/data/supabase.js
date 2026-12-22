@@ -638,7 +638,13 @@ export function createSupabaseDataLayer({
     },
     async addMusic({ title = '', url } = {}) {
       const who = await currentMe();
-      const p = parseMusicLink(url);
+      let p = parseMusicLink(url);
+      // Share links from open.anghami.com can't be read in the browser; the resolver function looks them up.
+      if (!p && /^https:\/\/open\.anghami\.com\//i.test(String(url ?? '').trim())) {
+        const { data, error } = await client.functions.invoke('anghami-resolve', { body: { url: String(url).trim() } });
+        if (error || !data?.url) throw new Error("Couldn't open that Anghami link. Try the full playlist link from the Anghami app.");
+        p = parseMusicLink(data.url);
+      }
       if (!p) throw new Error('Paste an Anghami or YouTube link');
       const t = String(title ?? '').trim().slice(0, 120) || `${p.provider === 'youtube' ? 'YouTube' : 'Anghami'} ${p.kind}`;
       const row = unwrap(await client.from('music_links').insert({ title: t, url: p.url, added_by: who.name }).select('id').single());
