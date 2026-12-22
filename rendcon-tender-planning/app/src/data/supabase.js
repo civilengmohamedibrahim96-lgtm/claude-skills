@@ -285,8 +285,11 @@ export function createSupabaseDataLayer({
       const message = code === 'not_found_or_closed' ? 'Someone already handled this email'
         : code === 'project_not_found' ? 'That project no longer exists'
           : code === 'forbidden' ? 'Your account is not on the team'
-            : (code || res.error.message || 'Server function failed');
-      throw new Error(message);
+            : code === 'drive_reconnect' ? 'Google Drive connection expired. Reconnect Google Drive in the Files tab.'
+              : (code || res.error.message || 'Server function failed');
+      const err = new Error(message);
+      err.code = code;
+      throw err;
     }
     return res.data;
   }

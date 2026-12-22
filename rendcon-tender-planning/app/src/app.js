@@ -1283,12 +1283,20 @@ function askDeleteProject(p, done) {
       $('#dTrash').onclick = () => { closeModal(); done(true); };
     });
 }
+/** Google revoked or expired the saved Drive connection: show it as disconnected so the app asks to reconnect. */
+function driveConnectionLost(err) {
+  if (err?.code !== 'drive_reconnect') return;
+  S.drive = { ...S.drive, connected: false };
+  renderPage();
+}
+
 /** Deletes a project; when asked, its Drive folder goes to the trash first (the folder id is on the project row). */
 async function deleteProjectFlow(p, trashDrive) {
   if (trashDrive) {
     try {
       await dl.driveTrashFolder(p.id);
     } catch (err) {
+      driveConnectionLost(err);
       return toast(esc(err.message || 'Could not trash the Drive folder. The project was not deleted.'), 'x', 6000);
     }
   }
@@ -1469,6 +1477,7 @@ async function uploadToDrive(p, fileList) {
   try {
     token = await dl.driveToken(p.id);
   } catch (err) {
+    driveConnectionLost(err);
     toast(esc(err.message || 'Google Drive is not available'), 'x', 5000);
     return;
   }
