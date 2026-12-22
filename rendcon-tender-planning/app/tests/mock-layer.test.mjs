@@ -361,3 +361,15 @@ test('music: add an Anghami link, reject other sites, remove', async () => {
   list = await layer.listMusic();
   assert.equal(list.some((x) => x.id === id), false);
 });
+
+test('music: anghami.app.link share links are read to their playlist', async () => {
+  const { parseAnghamiLink } = await import('../src/lib/anghami.js');
+  const share = 'https://anghami.app.link/?$deeplink_path=playlist%2F266596550%3F&$ios_url=https%3A%2F%2Fplay.anghami.com%2Fplaylist%2F266596550%3F&$android_url=https%3A%2F%2Fplay.anghami.com%2Fplaylist%2F266596550%3F&$canonical_url=https%3A%2F%2Fplay.anghami.com%2Fplaylist%2F266596550%3F&~campaign_id=web';
+  const p = parseAnghamiLink(share);
+  assert.equal(p?.url, 'https://play.anghami.com/playlist/266596550');
+  assert.equal(p?.embed, 'https://widget.anghami.com/playlist/266596550');
+  assert.equal(parseAnghamiLink('https://anghami.app.link/?$deeplink_path=playlist%2F1')?.id, '1');
+  assert.equal(parseAnghamiLink('https://anghami.app.link/?$canonical_url=https%3A%2F%2Fevil.example%2Fplaylist%2F1'), null);
+  assert.equal(parseAnghamiLink('https://anghami.app.link/?foo=1'), null);
+});
+
