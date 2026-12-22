@@ -2326,6 +2326,7 @@ export async function startApp(layer) {
   if (driveCode) await finishDriveConnect(driveCode);
   noteAccessRequests();
   if (!music) music = createMusic({ dl: layer, toast, closeSheet: () => sheet(''), openSheet: () => sheet('musicSheet') });
+  music.refresh().catch(() => {});   // shows any listen-together invitation waiting for this person
   if (!bound) {
     bound = true;
     bindStatic();
