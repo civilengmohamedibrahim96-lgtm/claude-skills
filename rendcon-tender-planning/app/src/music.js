@@ -45,10 +45,11 @@ export function createMusic({ dl, toast, closeSheet, openSheet }) {
 
   function render() {
     if (!sheetEl) return;
-    sheetEl.innerHTML = `<div class="sheet-h">
+    sheetEl.innerHTML = `<div class="sheet-head">
         <h2>Team music</h2>
         <button type="button" class="btn ghost icon" data-mclose aria-label="Close">${icon('x')}</button>
       </div>
+      <div class="sheet-body">
       <p class="mu-note">Paste an Anghami playlist, song or album link. Anyone on the team can play it here. Each person listens on their own device, and the music keeps playing while you move around the app.</p>
       <form class="mu-add" id="muAdd">
         <label class="sr" for="muUrl">Anghami link</label>
@@ -58,7 +59,8 @@ export function createMusic({ dl, toast, closeSheet, openSheet }) {
         <button class="btn primary" type="submit">${icon('plus')}Add</button>
       </form>
       ${list.length ? `<ul class="mu-list">${list.map(row).join('')}</ul>` : '<p class="mu-empty">No music yet. Add the first link above.</p>'}
-      ${playingId ? '<button type="button" class="btn ghost" data-mstop>Stop music</button>' : ''}`;
+      ${playingId ? '<button type="button" class="btn ghost" data-mstop>Stop music</button>' : ''}
+      </div>`;
 
     sheetEl.querySelector('[data-mclose]').onclick = () => closeSheet();
     sheetEl.querySelector('[data-mstop]')?.addEventListener('click', stop);
