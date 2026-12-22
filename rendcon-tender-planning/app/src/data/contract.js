@@ -100,6 +100,10 @@ export const DATA_LAYER_METHODS = [
   'addAsset',              // ({name, url, kind:AssetKind, note}) → id        url must start with https://
   'updateAsset',           // (id, patch: subset of {name, url, kind, note}) → void
   'deleteAsset',           // (id) → void
+  // team music (Anghami links; any team member)
+  'listMusic',             // () → MusicLink[]  newest last: {id, title, url, embed, addedBy, at}
+  'addMusic',              // ({title, url}) → id   url must be an Anghami playlist, song or album link
+  'deleteMusic',           // (id) → void
   // leader + calls
   'setLeader',             // (personId|null) → void   (admin) at most one leader; null = none
   'startCall',             // (calleeId) → id           rings that person; a new ring to the same person replaces the old one

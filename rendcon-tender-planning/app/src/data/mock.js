@@ -1,6 +1,7 @@
 // Demo data layer: implements every method of DATA_LAYER_METHODS in memory,
 // persisted as JSON under one localStorage key (or kept in memory without storage).
 import { SYSTEM_TEXT, RING_MS, assertDataLayer } from './contract.js';
+import { parseAnghamiLink } from '../lib/anghami.js';
 import { seedState } from './seed.js';
 import { HOUR, TAG_PALETTE } from '../lib/util.js';
 import { makeProject, newId, runMockSync, applyReview, PALETTE_USERS } from './mock-mail.js';
@@ -542,6 +543,24 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     },
     async deleteAsset(id) {
       mutate((st) => { needMe(st); st.assets = (st.assets || []).filter((x) => x.id !== id); });
+    },
+
+    // ---- team music (Anghami links) ----
+    async listMusic() {
+      return (load().music || []).slice().sort((a, b) => a.at - b.at).map((x) => ({ ...x }));
+    },
+    async addMusic({ title = '', url } = {}) {
+      return mutate((st) => {
+        const m = needMe(st);
+        const p = parseAnghamiLink(url);
+        if (!p) throw new Error('Paste an Anghami playlist, song or album link');
+        const row = { id: newId(), title: String(title ?? '').trim().slice(0, 120) || `Anghami ${p.kind}`, url: p.url, embed: p.embed, addedBy: m.name, at: now() };
+        (st.music = st.music || []).push(row);
+        return row.id;
+      });
+    },
+    async deleteMusic(id) {
+      mutate((st) => { needMe(st); st.music = (st.music || []).filter((x) => x.id !== id); });
     },
 
     // ---- column lock ----
