@@ -1,7 +1,7 @@
 // Team music spot: a shared list of Anghami links and one player that stays
 // on while people move around the app. Nothing plays until someone presses Play.
 import { esc, icon } from './lib/util.js';
-import { parseAnghamiLink } from './lib/anghami.js';
+import { parseMusicLink } from './lib/music-link.js';
 
 export function createMusic({ dl, toast, closeSheet, openSheet }) {
   const dock = document.getElementById('musicDock');
@@ -50,10 +50,10 @@ export function createMusic({ dl, toast, closeSheet, openSheet }) {
         <button type="button" class="btn ghost icon" data-mclose aria-label="Close">${icon('x')}</button>
       </div>
       <div class="sheet-body">
-      <p class="mu-note">Paste an Anghami playlist, song or album link. Anyone on the team can play it here. Each person listens on their own device, and the music keeps playing while you move around the app.</p>
+      <p class="mu-note">Paste an Anghami or YouTube link. Anyone on the team can play it here. Each person listens on their own device, and the music keeps playing while you move around the app.</p>
       <form class="mu-add" id="muAdd">
         <label class="sr" for="muUrl">Anghami link</label>
-        <input id="muUrl" type="url" placeholder="https://play.anghami.com/playlist/…" autocomplete="off" required>
+        <input id="muUrl" type="url" placeholder="Anghami or YouTube link" autocomplete="off" required>
         <label class="sr" for="muTitle">Name (optional)</label>
         <input id="muTitle" placeholder="Name (optional)" maxlength="120" autocomplete="off">
         <button class="btn primary" type="submit">${icon('plus')}Add</button>
@@ -68,7 +68,7 @@ export function createMusic({ dl, toast, closeSheet, openSheet }) {
       e.preventDefault();
       const url = sheetEl.querySelector('#muUrl').value;
       const title = sheetEl.querySelector('#muTitle').value;
-      if (!parseAnghamiLink(url)) { toast('Paste an Anghami playlist, song or album link', 'x'); return; }
+      if (!parseMusicLink(url)) { toast('Paste an Anghami or YouTube link', 'x'); return; }
       try {
         await dl.addMusic({ title, url });
         await load();

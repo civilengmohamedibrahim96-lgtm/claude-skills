@@ -373,3 +373,23 @@ test('music: anghami.app.link share links are read to their playlist', async () 
   assert.equal(parseAnghamiLink('https://anghami.app.link/?foo=1'), null);
 });
 
+
+test('music: YouTube video and playlist links are accepted; others refused', async () => {
+  const { parseMusicLink } = await import('../src/lib/music-link.js');
+  const v = parseMusicLink('https://youtu.be/dQw4w9WgXcQ?si=abc');
+  assert.equal(v?.provider, 'youtube');
+  assert.equal(v?.url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(v?.embed, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+  const p = parseMusicLink('https://www.youtube.com/playlist?list=PLabcdefghij1234');
+  assert.equal(p?.kind, 'playlist');
+  assert.equal(p?.embed, 'https://www.youtube-nocookie.com/embed/videoseries?list=PLabcdefghij1234');
+  assert.equal(parseMusicLink('https://www.youtube.com/watch?v=bad')?.provider, undefined);
+  assert.equal(parseMusicLink('https://evil.example.com/watch?v=dQw4w9WgXcQ'), null);
+  assert.equal(parseMusicLink('http://youtu.be/dQw4w9WgXcQ'), null);
+  const layer = createMockDataLayer({ timers: false });
+  const id = await layer.addMusic({ url: 'https://youtu.be/dQw4w9WgXcQ' });
+  const row = (await layer.listMusic()).find((x) => x.id === id);
+  assert.equal(row.url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.equal(row.title, 'YouTube video');
+  await layer.deleteMusic(id);
+});
