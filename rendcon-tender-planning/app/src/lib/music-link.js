@@ -44,3 +44,8 @@ export function parseMusicLink(input) {
   if (a) return { provider: 'anghami', ...a };
   return parseYouTube(input);
 }
+
+/** True for an Anghami share link (open.anghami.com/...). The browser can't read these; the server resolves them. */
+export function isAnghamiShortLink(input) {
+  return /^https:\/\/open\.anghami\.com\/[^\s]+$/i.test(String(input ?? '').trim());
+}
