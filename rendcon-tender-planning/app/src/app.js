@@ -9,12 +9,14 @@ import { KIND_LABELS, REVIEW_REASON_LABELS, OUTCOME_LABELS } from './data/contra
 import { enablePush, pushSupported } from './push.js';
 import { createCalls } from './calls.js';
 import { createChat } from './chat.js';
+import { createMusic } from './music.js';
 import { glidePill, stage, bindTips, watchBadges } from './motion.js';
 import { openWidget, paintWidget, widgetAlert, widgetOpen, clearWidgetPin, widgetMode, onWidgetMode } from './widget.js';
 
 let dl = null;
 let calls = null;                   // calls + desktop widget (calls.js)
 let chat = null;                    // team chat (chat.js)
+let music = null;                   // team music spot (music.js)
 let S = null;                       // BoardState
 let bound = false;
 let cur = null;                     // open project id
@@ -1817,6 +1819,7 @@ function sheet(id) {
   if (id === 'teamSheet') { renderTeamSheet(); if (S && S.mode === 'supabase') refresh(true).catch(() => {}); }
   if (id === 'callSheet') calls.renderSheet();
   if (id === 'chatSheet') chat.render();
+  if (id === 'musicSheet') music?.open();
   $('#scrim').classList.toggle('show', !!id || !!cur || assetsOpen);
 }
 
@@ -2263,6 +2266,7 @@ function bindStatic() {
     else toast(mode === 'top' ? 'Floating window now stays on top of other apps.' : 'Floating window now acts like a normal window: other apps can cover it. Click its taskbar icon to bring it back.', 'pip', 6000);
   });
   $('#assetsBtn').onclick = openAssets;
+  $('#musicBtn').onclick = () => sheet('musicSheet');
   $('#teamBtn').onclick = () => sheet('teamSheet');
   $('#driveBtn').onclick = folderSettings;
   $('#syncBtn').onclick = () => syncMail();
@@ -2312,6 +2316,7 @@ export async function startApp(layer) {
   if (!S.me) return false;
   if (driveCode) await finishDriveConnect(driveCode);
   noteAccessRequests();
+  if (!music) music = createMusic({ dl: layer, toast, closeSheet: () => sheet(''), openSheet: () => sheet('musicSheet') });
   if (!bound) {
     bound = true;
     bindStatic();

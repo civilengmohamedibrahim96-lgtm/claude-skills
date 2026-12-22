@@ -80,6 +80,7 @@
       <button class="mi" id="mailBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-mail"/></svg><span>Email inbox<small id="mailSub"></small></span><i class="dot" id="mailDot"></i></button>
       <button class="mi" id="driveBtn" role="menuitem"><svg class="i" viewBox="0 0 32 20" aria-hidden="true" focusable="false"><use href="#i-onedrive"/></svg><span>Tenders folder<small id="driveSub"></small></span><i class="dot" id="driveDot"></i></button>
       <button class="mi" id="assetsBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-folder"/></svg><span>Assets<small>Templates on Google Drive</small></span></button>
+      <button class="mi" id="musicBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg><span>Team music<small>Anghami playlists and songs</small></span></button>
       <button class="mi" id="teamBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-users"/></svg><span>Team<small>People and access</small></span></button>
     </div>
   </div>
@@ -101,6 +102,11 @@
 <aside class="sheet wide" id="remSheet" aria-label="Reminders"></aside>
 <aside class="sheet wide" id="teamSheet" aria-label="Team"></aside>
 <aside class="sheet" id="callSheet" aria-label="Call someone"></aside>
+<aside class="sheet" id="musicSheet" aria-label="Team music"></aside>
+<section class="music-dock" id="musicDock" aria-label="Team music player" hidden>
+  <div class="md-bar"><span class="md-now" id="mdNow"></span><button type="button" class="btn ghost sm" id="mdList">List</button><button type="button" class="btn ghost icon sm" id="mdStop" aria-label="Stop music" title="Stop music"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button></div>
+  <iframe id="mdFrame" title="Anghami player" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+</section>
 <aside class="sheet chat-sheet" id="chatSheet" aria-label="Team chat"></aside>
 <div class="modal" id="modal"><div class="box" role="dialog" aria-modal="true"></div></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>

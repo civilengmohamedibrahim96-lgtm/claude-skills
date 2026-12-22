@@ -344,3 +344,20 @@ test('column lock: owner locks with a password; others are refused; admin unlock
   b = await a.loadBoard();
   assert.deepEqual([b.users.find((u) => u.id === eng.id).locked, b.users.find((u) => u.id === eng.id).lockHasPw], [false, false]);
 });
+
+test('music: add an Anghami link, reject other sites, remove', async () => {
+  const layer = createMockDataLayer({ timers: false });
+  const { parseAnghamiLink } = await import('../src/lib/anghami.js');
+  assert.equal(parseAnghamiLink('https://evil.example.com/playlist/1'), null);
+  assert.equal(parseAnghamiLink('https://play.anghami.com/playlist/123')?.embed, 'https://widget.anghami.com/playlist/123');
+  assert.equal(parseAnghamiLink('http://play.anghami.com/song/1'), null);
+  const id = await layer.addMusic({ title: ' Focus ', url: 'https://play.anghami.com/playlist/777?x=1' });
+  let list = await layer.listMusic();
+  const m = list.find((x) => x.id === id);
+  assert.equal(m.title, 'Focus');
+  assert.equal(m.url, 'https://play.anghami.com/playlist/777');
+  await assert.rejects(layer.addMusic({ url: 'https://example.com/song/1' }), /Anghami/);
+  await layer.deleteMusic(id);
+  list = await layer.listMusic();
+  assert.equal(list.some((x) => x.id === id), false);
+});
