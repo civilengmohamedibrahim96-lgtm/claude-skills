@@ -11,6 +11,11 @@ const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
 const originOf = (u: string): string => { try { return new URL(u).origin; } catch { return ''; } };
 
+/** Raised when Google no longer accepts the saved refresh token (revoked, or expired in Testing mode). */
+class DriveReconnectError extends Error {
+  code = 'drive_reconnect';
+}
+
 async function googleJson(res: Response): Promise<any> {
   const data: any = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error_description ?? data?.error?.message ?? `google_${res.status}`);
@@ -24,7 +29,12 @@ async function accessTokenFrom(refreshToken: string, env: Record<string, string>
     refresh_token: refreshToken,
     grant_type: 'refresh_token',
   });
-  const data = await googleJson(await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body }));
+  const res = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body });
+  if (!res.ok) {
+    const data: any = await res.json().catch(() => null);
+    if (data?.error === 'invalid_grant') throw new DriveReconnectError('drive_reconnect');
+  }
+  const data = await googleJson(res);
   return { accessToken: data.access_token, expiresIn: Number(data.expires_in) || 3600 };
 }
 
@@ -61,9 +71,27 @@ async function ensureProjectFolder(db: any, env: Record<string, string>, project
   const { accessToken, expiresIn } = await accessTokenFrom(conn.refresh_token, env);
   const rootId = await ensureFolder(accessToken, s?.value?.rootFolderId ?? '', ROOT_NAME, null);
   const folderId = await ensureFolder(accessToken, project.drive_folder_id ?? '', `${String(project.title).slice(0, 80)} (${project.id.slice(0, 8)})`, rootId);
-  if (folderId !== project.drive_folder_id) await db.from('projects').update({ drive_folder_id: folderId }).eq('id', projectId);
+  let keptFolderId = folderId;
+  if (folderId !== project.drive_folder_id) {
+    // compare-and-set: only write when the stored id is still the one we read, so two first uploads cannot both keep a folder
+    let claim = db.from('projects').update({ drive_folder_id: folderId }).eq('id', projectId);
+    claim = project.drive_folder_id ? claim.eq('drive_folder_id', project.drive_folder_id) : claim.is('drive_folder_id', null);
+    const { data: won } = await claim.select('id');
+    if (!won || won.length === 0) {
+      const { data: current } = await db.from('projects').select('drive_folder_id').eq('id', projectId).maybeSingle();
+      if (current?.drive_folder_id) {
+        keptFolderId = current.drive_folder_id;
+        // the folder we just created is a duplicate: move it to the Drive trash
+        await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?fields=id`, {
+          method: 'PATCH',
+          headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ trashed: true }),
+        }).catch(() => null);
+      }
+    }
+  }
   if (rootId !== s?.value?.rootFolderId) await db.from('settings').upsert({ key: 'drive', value: { ...(s?.value ?? {}), rootFolderId: rootId } });
-  return { ok: true, accessToken, expiresIn, folderId, rootFolderId: rootId };
+  return { ok: true, accessToken, expiresIn, folderId: keptFolderId, rootFolderId: rootId };
 }
 
 Deno.serve(async (req) => {
@@ -159,6 +187,13 @@ Deno.serve(async (req) => {
     if (action === 'ensure_folder') return json(200, { folderId: r.folderId }, cors);
     return json(200, { accessToken: r.accessToken, expiresIn: r.expiresIn, folderId: r.folderId, rootFolderId: r.rootFolderId }, cors);
   } catch (err) {
+    if ((err as any)?.code === 'drive_reconnect') {
+      const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+      await db.from('drive_connection').delete().eq('id', 1);
+      const { data: s } = await db.from('settings').select('value').eq('key', 'drive').maybeSingle();
+      await db.from('settings').upsert({ key: 'drive', value: { ...(s?.value ?? {}), connected: false } });
+      return json(409, { error: 'drive_reconnect' }, corsHeaders(req.headers.get('origin'), allowedOrigins(env)));
+    }
     console.error('drive', (err as Error).message);
     return json(502, { error: 'drive_failed', detail: (err as Error).message }, corsHeaders(req.headers.get('origin'), allowedOrigins(Deno.env.toObject())));
   }
