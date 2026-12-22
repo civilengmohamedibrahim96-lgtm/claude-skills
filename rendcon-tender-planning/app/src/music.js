@@ -19,9 +19,7 @@ export function createMusic({ dl, toast, closeSheet, openSheet }) {
   const who = (id) => list.find((x) => x.id === id);
   const nameOf = (id) => people.find((p) => p.id === id)?.name || 'Someone';
 
-  const SIGNED_IN_KEY = 'redcon-anghami-signed-in';
   const isAnghami = (item) => /anghami\.com/i.test(item.url || '');
-  const alreadySignedIn = () => { try { return localStorage.getItem(SIGNED_IN_KEY) === '1'; } catch (_) { return false; } };
 
   // Anghami plays best signed in, so ask first. Resolves true when the person chooses to play.
   function askSignIn(item) {
@@ -36,17 +34,14 @@ export function createMusic({ dl, toast, closeSheet, openSheet }) {
           <button type="button" class="btn ghost sm" data-gno>Cancel</button>
         </div>`;
       const done = (ok) => { card.remove(); resolve(ok); };
-      card.querySelector('[data-gok]').onclick = () => {
-        try { localStorage.setItem(SIGNED_IN_KEY, '1'); } catch (_) { /* storage blocked: ask again next time */ }
-        done(true);
-      };
+      card.querySelector('[data-gok]').onclick = () => done(true);
       card.querySelector('[data-gno]').onclick = () => done(false);
       document.body.appendChild(card);
     });
   }
 
   async function playWithSignIn(item) {
-    if (isAnghami(item) && !alreadySignedIn()) {
+    if (isAnghami(item)) {   // ask every time, so the person signs in before each Anghami play
       const ok = await askSignIn(item);
       if (!ok) return;
     }
