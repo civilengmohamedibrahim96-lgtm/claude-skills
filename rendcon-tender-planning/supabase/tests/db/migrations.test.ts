@@ -17,6 +17,7 @@ const OUTSIDER = 'x@evil.example';
 const PROJECT_TITLE = 'إنشاء خزان مياه أرضي سعة 5000 م³';
 
 const TABLES = [
+  'music_listen_requests',
   'people', 'tender_team', 'tags', 'projects', 'project_tags', 'subtasks',
   'mail_events', 'links', 'comments', 'date_changes', 'project_seen',
   'review_queue', 'processed_messages', 'match_examples', 'mail_runs',
@@ -81,7 +82,7 @@ after(async () => {
   await db?.close();
 });
 
-test('1. all 29 tables exist in public', async () => {
+test('1. all 30 tables exist in public', async () => {
   const r = await db.query<{ tablename: string }>(
     "select tablename from pg_tables where schemaname = 'public' order by tablename",
   );

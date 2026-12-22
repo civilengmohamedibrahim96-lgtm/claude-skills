@@ -562,6 +562,34 @@ export function createMockDataLayer({ storage = null, now = () => Date.now(), ti
     async deleteMusic(id) {
       mutate((st) => { needMe(st); st.music = (st.music || []).filter((x) => x.id !== id); });
     },
+    async listTeamPeople() {
+      const st = load();
+      const meId = st.meId;
+      return (st.users || []).filter((u) => u.id !== meId && u.active !== false).map((u) => ({ id: u.id, name: u.name }));
+    },
+    async requestListen({ linkId, inviteeIds = [] } = {}) {
+      mutate((st) => {
+        const m = needMe(st);
+        const ids = [...new Set(inviteeIds)].filter((id) => id && id !== m.id);
+        if (!ids.length) throw new Error('Choose at least one person');
+        (st.listens = st.listens || []).push(...ids.map((inviteeId) => ({ id: newId(), linkId, hostId: m.id, inviteeId, status: 'pending', at: now() })));
+      });
+    },
+    async listListenRequests() {
+      const st = load();
+      const meId = st.meId;
+      return (st.listens || [])
+        .filter((r) => r.hostId === meId || r.inviteeId === meId)
+        .sort((a, b) => b.at - a.at)
+        .map((r) => ({ id: r.id, linkId: r.linkId, hostId: r.hostId, inviteeId: r.inviteeId, status: r.status, at: r.at, mine: r.inviteeId === meId }));
+    },
+    async respondListen(id, accept) {
+      mutate((st) => {
+        const m = needMe(st);
+        const r = (st.listens || []).find((x) => x.id === id && x.inviteeId === m.id && x.status === 'pending');
+        if (r) r.status = accept ? 'accepted' : 'declined';
+      });
+    },
 
     // ---- column lock ----
     async lockColumn(newPassword = null) {

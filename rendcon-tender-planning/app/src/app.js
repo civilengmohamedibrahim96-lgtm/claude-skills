@@ -2335,6 +2335,7 @@ export async function startApp(layer) {
         const pid = evt.record.projectId;
         if (widgetOpen()) widgetAlert({ title: evt.record.title, body: evt.record.body, action: pid ? 'Open' : '', onAction: () => pickFromWidget(pid) });
       }
+      if (['music_listen_requests', 'music_links', 'board'].includes(evt.table)) music?.refresh().catch(() => {});
       scheduleRefresh();
     });
     setInterval(() => { if (S) updateSyncMeta(); }, 30000);
