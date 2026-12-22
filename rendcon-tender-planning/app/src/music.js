@@ -19,6 +19,40 @@ export function createMusic({ dl, toast, closeSheet, openSheet }) {
   const who = (id) => list.find((x) => x.id === id);
   const nameOf = (id) => people.find((p) => p.id === id)?.name || 'Someone';
 
+  const SIGNED_IN_KEY = 'redcon-anghami-signed-in';
+  const isAnghami = (item) => /anghami\.com/i.test(item.url || '');
+  const alreadySignedIn = () => { try { return localStorage.getItem(SIGNED_IN_KEY) === '1'; } catch (_) { return false; } };
+
+  // Anghami plays best signed in, so ask first. Resolves true when the person chooses to play.
+  function askSignIn(item) {
+    return new Promise((resolve) => {
+      const card = document.createElement('div');
+      card.className = 'mu-invite';
+      card.setAttribute('role', 'dialog');
+      card.innerHTML = `<div class="mu-invite-t"><b>Sign in to Anghami first</b><br>Sign in to Anghami in a new tab, then come back and press Play.</div>
+        <div class="mu-invite-a">
+          <a class="btn ghost sm" href="https://play.anghami.com/" target="_blank" rel="noopener">Open Anghami sign-in</a>
+          <button type="button" class="btn primary sm" data-gok>I'm signed in, play</button>
+          <button type="button" class="btn ghost sm" data-gno>Cancel</button>
+        </div>`;
+      const done = (ok) => { card.remove(); resolve(ok); };
+      card.querySelector('[data-gok]').onclick = () => {
+        try { localStorage.setItem(SIGNED_IN_KEY, '1'); } catch (_) { /* storage blocked: ask again next time */ }
+        done(true);
+      };
+      card.querySelector('[data-gno]').onclick = () => done(false);
+      document.body.appendChild(card);
+    });
+  }
+
+  async function playWithSignIn(item) {
+    if (isAnghami(item) && !alreadySignedIn()) {
+      const ok = await askSignIn(item);
+      if (!ok) return;
+    }
+    play(item);
+  }
+
   function play(item) {
     playingId = item.id;
     frame.src = item.embed;
@@ -73,7 +107,7 @@ export function createMusic({ dl, toast, closeSheet, openSheet }) {
       await dl.respondListen(r.id, accept);
       const link = who(r.linkId);
       if (accept && link) {
-        play(link);
+        await playWithSignIn(link);
         toast(`Listening to ${esc(link.title)}`);
       }
       await refresh();
@@ -152,7 +186,7 @@ export function createMusic({ dl, toast, closeSheet, openSheet }) {
     };
     sheetEl.querySelectorAll('[data-mplay]').forEach((b) => b.addEventListener('click', () => {
       const m = who(b.dataset.mplay);
-      if (m) play(m);
+      if (m) playWithSignIn(m);
     }));
     sheetEl.querySelectorAll('[data-mtogether]').forEach((b) => b.addEventListener('click', () => {
       pickFor = pickFor === b.dataset.mtogether ? null : b.dataset.mtogether;
