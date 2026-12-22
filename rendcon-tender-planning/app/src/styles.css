@@ -1160,3 +1160,12 @@ small.modal-note{display:block;color:var(--muted);font-size:12.5px;margin:2px 0 
 .mu-t small { color: #5B5B57; }
 .mu-a { display: flex; gap: 6px; align-items: center; }
 .mu-empty { color: #5B5B57; }
+.mu-row { flex-wrap: wrap; }
+.mu-row .mu-a { flex-wrap: wrap; }
+.mu-status { color: #5B5B57; font-size: 12px; }
+.mu-pick { flex-basis: 100%; margin-top: 10px; padding: 12px; background: #FAF9F6; border: 1px solid #EFEDE8; border-radius: 10px; }
+.mu-pick .mu-note { margin-top: 0; }
+.mu-check { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.mu-pick-a, .mu-invite-a { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.mu-invite { position: fixed; left: 16px; bottom: 16px; width: min(360px, calc(100vw - 32px)); z-index: 45; background: #fff; border: 1px solid #E5E3DD; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.14); padding: 12px 14px; }
+.mu-invite-t { font-size: 14px; line-height: 1.4; }

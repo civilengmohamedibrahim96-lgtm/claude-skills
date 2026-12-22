@@ -393,3 +393,30 @@ test('music: YouTube video and playlist links are accepted; others refused', asy
   assert.equal(row.title, 'YouTube video');
   await layer.deleteMusic(id);
 });
+
+test('music: listen together: invites go to chosen people, and only accepting starts it', async () => {
+  const storage = memStorage();
+  await make(storage).markChatRead('all');   // any write saves the demo board to storage
+  const seeded = JSON.parse(storage.getItem(MOCK_KEY));
+  const [host, a, b] = seeded.users.filter((u) => u.active !== false);
+  const setMe = (id) => { const s2 = JSON.parse(storage.getItem(MOCK_KEY)); s2.meId = id; storage.setItem(MOCK_KEY, JSON.stringify(s2)); return make(storage); };
+  const linkId = await setMe(host.id).addMusic({ title: 'Focus', url: 'https://play.anghami.com/playlist/777' });
+  await setMe(host.id).requestListen({ linkId, inviteeIds: [a.id] });
+
+  let sent = await setMe(host.id).listListenRequests();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].mine, false);
+  assert.equal(sent[0].status, 'pending');
+
+  const got = await setMe(a.id).listListenRequests();
+  assert.equal(got.length, 1);
+  assert.equal(got[0].mine, true);
+  assert.equal((await setMe(b.id).listListenRequests()).length, 0, 'people who were not invited see nothing');
+
+  await setMe(a.id).respondListen(got[0].id, false);
+  sent = await setMe(host.id).listListenRequests();
+  assert.equal(sent[0].status, 'declined');
+
+  await assert.rejects(setMe(host.id).requestListen({ linkId, inviteeIds: [host.id] }), /Choose at least one/);
+  assert.equal((await setMe(host.id).listTeamPeople()).some((p) => p.id === host.id), false);
+});

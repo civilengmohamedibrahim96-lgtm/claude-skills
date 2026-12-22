@@ -2326,6 +2326,7 @@ export async function startApp(layer) {
   if (driveCode) await finishDriveConnect(driveCode);
   noteAccessRequests();
   if (!music) music = createMusic({ dl: layer, toast, closeSheet: () => sheet(''), openSheet: () => sheet('musicSheet') });
+  music.refresh().catch(() => {});   // shows any listen-together invitation waiting for this person
   if (!bound) {
     bound = true;
     bindStatic();
@@ -2335,6 +2336,7 @@ export async function startApp(layer) {
         const pid = evt.record.projectId;
         if (widgetOpen()) widgetAlert({ title: evt.record.title, body: evt.record.body, action: pid ? 'Open' : '', onAction: () => pickFromWidget(pid) });
       }
+      if (['music_listen_requests', 'music_links', 'board'].includes(evt.table)) music?.refresh().catch(() => {});
       scheduleRefresh();
     });
     setInterval(() => { if (S) updateSyncMeta(); }, 30000);

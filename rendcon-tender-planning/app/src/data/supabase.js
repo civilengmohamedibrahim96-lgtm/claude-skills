@@ -653,6 +653,25 @@ export function createSupabaseDataLayer({
     async deleteMusic(id) {
       unwrap(await client.from('music_links').delete().eq('id', id));
     },
+    async listTeamPeople() {
+      const me = await currentMe();
+      const rows = unwrap(await client.from('people').select('id,name').eq('active', true).neq('id', me.id).order('board_order'));
+      return (rows ?? []).map((r) => ({ id: r.id, name: r.name }));
+    },
+    async requestListen({ linkId, inviteeIds = [] } = {}) {
+      const me = await currentMe();
+      const ids = [...new Set(inviteeIds)].filter((id) => id && id !== me.id);
+      if (!ids.length) throw new Error('Choose at least one person');
+      unwrap(await client.from('music_listen_requests').insert(ids.map((invitee_id) => ({ link_id: linkId, host_id: me.id, invitee_id }))));
+    },
+    async listListenRequests() {
+      const me = await currentMe();
+      const rows = unwrap(await client.from('music_listen_requests').select('id,link_id,host_id,invitee_id,status,created_at').order('created_at', { ascending: false }).limit(200));
+      return (rows ?? []).map((r) => ({ id: r.id, linkId: r.link_id, hostId: r.host_id, inviteeId: r.invitee_id, status: r.status, at: ms(r.created_at), mine: r.invitee_id === me.id }));
+    },
+    async respondListen(id, accept) {
+      unwrap(await client.from('music_listen_requests').update({ status: accept ? 'accepted' : 'declined', responded_at: new Date().toISOString() }).eq('id', id).eq('status', 'pending'));
+    },
 
     // ---- column lock (the password is checked and hashed in the database; never stored here) ----
     async lockColumn(newPassword = null) {

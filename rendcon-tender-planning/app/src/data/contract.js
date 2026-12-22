@@ -104,6 +104,10 @@ export const DATA_LAYER_METHODS = [
   'listMusic',             // () → MusicLink[]  newest last: {id, title, url, embed, addedBy, at}
   'addMusic',              // ({title, url}) → id   url must be an Anghami playlist, song or album link
   'deleteMusic',           // (id) → void
+  'listTeamPeople',        // () → {id, name}[]  active team members other than you
+  'requestListen',         // ({linkId, inviteeIds}) → void  invite people to listen to a link together
+  'listListenRequests',    // () → {id, linkId, hostId, inviteeId, status, at, mine}[]  yours: sent or received
+  'respondListen',         // (id, accept) → void  invitee accepts or declines a pending invitation
   // leader + calls
   'setLeader',             // (personId|null) → void   (admin) at most one leader; null = none
   'startCall',             // (calleeId) → id           rings that person; a new ring to the same person replaces the old one
